@@ -138,6 +138,11 @@ namespace DeskVolt
         private readonly Button closeExitOption;
         private readonly ToggleButton taskbarEnabledSwitch;
         private readonly ToggleButton taskbarContrastSwitch;
+        private readonly Border taskbarPosSegThumb;
+        private readonly TranslateTransform taskbarPosSegSlide;
+        private readonly Button taskbarPosAutoOption;
+        private readonly Button taskbarPosLeftOption;
+        private readonly Button taskbarPosRightOption;
         private readonly Button taskbarNormalColorButton;
         private readonly Button taskbarWarnColorButton;
         private readonly Button taskbarDangerColorButton;
@@ -167,6 +172,7 @@ namespace DeskVolt
         private bool hoverEnabled = true;
         private int closeAction;
         private int taskbarMode;
+        private int taskbarPosition;
         private bool taskbarHighContrast = true;
         private Color taskbarNormalColor = Color.FromRgb(0x4A, 0xDE, 0x80);
         private Color taskbarWarnColor = Color.FromRgb(0xFB, 0xBF, 0x24);
@@ -302,6 +308,11 @@ namespace DeskVolt
             closeExitOption = Find<Button>("CloseExitOption");
             taskbarEnabledSwitch = Find<ToggleButton>("TaskbarEnabledSwitch");
             taskbarContrastSwitch = Find<ToggleButton>("TaskbarContrastSwitch");
+            taskbarPosSegThumb = Find<Border>("TaskbarPosSegThumb");
+            taskbarPosSegSlide = Find<TranslateTransform>("TaskbarPosSegSlide");
+            taskbarPosAutoOption = Find<Button>("TaskbarPosAutoOption");
+            taskbarPosLeftOption = Find<Button>("TaskbarPosLeftOption");
+            taskbarPosRightOption = Find<Button>("TaskbarPosRightOption");
             taskbarNormalColorButton = Find<Button>("TaskbarNormalColorButton");
             taskbarWarnColorButton = Find<Button>("TaskbarWarnColorButton");
             taskbarDangerColorButton = Find<Button>("TaskbarDangerColorButton");
@@ -389,6 +400,9 @@ namespace DeskVolt
             closeTrayOption.Click += (s, e) => SetCloseAction(1);
             closeExitOption.Click += (s, e) => SetCloseAction(2);
             taskbarEnabledSwitch.Click += (s, e) => SetTaskbarMode(taskbarEnabledSwitch.IsChecked == true ? 1 : 0);
+            taskbarPosAutoOption.Click += (s, e) => SetTaskbarPosition(TaskbarLayout.PositionAuto);
+            taskbarPosLeftOption.Click += (s, e) => SetTaskbarPosition(TaskbarLayout.PositionLeft);
+            taskbarPosRightOption.Click += (s, e) => SetTaskbarPosition(TaskbarLayout.PositionRight);
             taskbarNormalColorButton.Click += (s, e) => PickTaskbarColor(0);
             taskbarWarnColorButton.Click += (s, e) => PickTaskbarColor(1);
             taskbarDangerColorButton.Click += (s, e) => PickTaskbarColor(2);
@@ -513,6 +527,7 @@ namespace DeskVolt
             {
                 if (taskbarWidget == null) taskbarWidget = new TaskbarWidgetController(SetTaskbarStatus);
                 ApplyTaskbarColors();
+                taskbarWidget.SetPosition(taskbarPosition);
                 taskbarWidget.Update(lastConnectedReadings);
                 taskbarWidget.SetMode(taskbarMode);
             }
@@ -935,6 +950,12 @@ namespace DeskVolt
                 int mode = (int)taskbarValue;
                 if (mode >= 0 && mode <= 1) taskbarMode = mode;
             }
+            object posValue = ReadSetting("TaskbarPosition");
+            if (posValue is int)
+            {
+                int pos = (int)posValue;
+                if (pos >= TaskbarLayout.PositionAuto && pos <= TaskbarLayout.PositionRight) taskbarPosition = pos;
+            }
             object normalColor = ReadSetting("TaskbarNormalColor");
             if (normalColor is int) taskbarNormalColor = FromArgb((int)normalColor);
             object warnColor = ReadSetting("TaskbarWarnColor");
@@ -976,6 +997,7 @@ namespace DeskVolt
                         key.SetValue("TrayHover", hoverEnabled ? 1 : 0);
                         key.SetValue("CloseAction", closeAction);
                         key.SetValue("TaskbarMode", taskbarMode);
+                        key.SetValue("TaskbarPosition", taskbarPosition);
                         key.SetValue("TaskbarNormalColor", ToArgb(taskbarNormalColor));
                         key.SetValue("TaskbarWarnColor", ToArgb(taskbarWarnColor));
                         key.SetValue("TaskbarDangerColor", ToArgb(taskbarDangerColor));
@@ -1091,6 +1113,8 @@ namespace DeskVolt
 
             taskbarEnabledSwitch.IsChecked = taskbarMode != 0;
             if (taskbarMode == 0) taskbarStatusText.Text = "已关闭";
+            UpdateSegmentGroup(taskbarPosSegThumb, taskbarPosSegSlide,
+                new Button[] { taskbarPosAutoOption, taskbarPosLeftOption, taskbarPosRightOption }, taskbarPosition, animate);
             settingsElevateButton.Visibility = lowIntegrity ? Visibility.Visible : Visibility.Collapsed;
             UpdateRefreshBadges();
             RefreshTaskbarColorButtons();
@@ -1102,10 +1126,24 @@ namespace DeskVolt
             SaveSettings();
             if (taskbarWidget == null) taskbarWidget = new TaskbarWidgetController(SetTaskbarStatus);
             ApplyTaskbarColors();
+            taskbarWidget.SetPosition(taskbarPosition);
             taskbarWidget.Update(lastConnectedReadings);
             taskbarWidget.SetMode(mode);
             RefreshSettingsState(false);
-            ShowToast(mode == 0 ? "任务栏电量条已关闭" : "任务栏电量条：自动");
+            ShowToast(mode == 0 ? "任务栏电量条已关闭" : "任务栏电量条已开启");
+        }
+
+        private void SetTaskbarPosition(int pos)
+        {
+            if (pos < TaskbarLayout.PositionAuto || pos > TaskbarLayout.PositionRight)
+                pos = TaskbarLayout.PositionAuto;
+            taskbarPosition = pos;
+            SaveSettings();
+            if (taskbarWidget != null) taskbarWidget.SetPosition(pos);
+            RefreshSettingsState(true);
+            ShowToast(pos == TaskbarLayout.PositionLeft ? "任务栏显示位置：左侧"
+                : pos == TaskbarLayout.PositionRight ? "任务栏显示位置：右侧"
+                : "任务栏显示位置：自动");
         }
 
         private void SetTaskbarStatus(string text) { if (taskbarStatusText != null) taskbarStatusText.Text = text; }

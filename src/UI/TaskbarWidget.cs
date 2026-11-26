@@ -49,7 +49,16 @@ namespace DeskVolt
 
     internal static class TaskbarLayout
     {
+        internal const int PositionAuto = 0;
+        internal const int PositionLeft = 1;
+        internal const int PositionRight = 2;
+
         internal static TaskbarPlacement Plan(TaskbarSnapshot snapshot, int widgetWidthPx)
+        {
+            return Plan(snapshot, widgetWidthPx, PositionAuto);
+        }
+
+        internal static TaskbarPlacement Plan(TaskbarSnapshot snapshot, int widgetWidthPx, int position)
         {
             var plan = new TaskbarPlacement();
             if (snapshot == null || !snapshot.Found || !snapshot.Visible)
@@ -68,10 +77,23 @@ namespace DeskVolt
             int rightLimit = snapshot.RightBound > 0 ? snapshot.RightBound : snapshot.TrayLeft;
             if (rightLimit <= 0 || rightLimit > snapshot.Right) rightLimit = snapshot.Right;
 
-            if (snapshot.Centered)
+            int leftAvail = snapshot.FreeLeft - 16;
+            bool canLeft = snapshot.Centered && leftAvail >= widgetWidthPx;
+
+            int minRightStart = snapshot.Left + (int)Math.Round(barWidth * 0.52);
+            int rightAvail = rightLimit - minRightStart - 16;
+            bool canRight = rightAvail >= widgetWidthPx && rightLimit - widgetWidthPx - 8 >= snapshot.Left + 8;
+
+            if (position == PositionRight)
             {
-                int leftAvail = snapshot.FreeLeft - 16;
-                if (leftAvail >= widgetWidthPx)
+                if (canRight)
+                {
+                    plan.CanShow = true;
+                    plan.ScreenX = rightLimit - widgetWidthPx - 8;
+                    plan.StatusText = "已显示：任务栏右侧";
+                    return plan;
+                }
+                if (canLeft)
                 {
                     plan.CanShow = true;
                     plan.ScreenX = snapshot.Left + 8;
@@ -79,15 +101,22 @@ namespace DeskVolt
                     return plan;
                 }
             }
-
-            int minRightStart = snapshot.Left + (int)Math.Round(barWidth * 0.52);
-            int rightAvail = rightLimit - minRightStart - 16;
-            if (rightAvail >= widgetWidthPx && rightLimit - widgetWidthPx - 8 >= snapshot.Left + 8)
+            else
             {
-                plan.CanShow = true;
-                plan.ScreenX = rightLimit - widgetWidthPx - 8;
-                plan.StatusText = "已显示：任务栏右侧";
-                return plan;
+                if (canLeft)
+                {
+                    plan.CanShow = true;
+                    plan.ScreenX = snapshot.Left + 8;
+                    plan.StatusText = "已显示：任务栏左侧";
+                    return plan;
+                }
+                if (canRight)
+                {
+                    plan.CanShow = true;
+                    plan.ScreenX = rightLimit - widgetWidthPx - 8;
+                    plan.StatusText = "已显示：任务栏右侧";
+                    return plan;
+                }
             }
 
             plan.HideReason = snapshot.Centered ? "任务栏空间不足" : "右侧空间不足";
@@ -443,6 +472,7 @@ namespace DeskVolt
         private int childHeight;
         private const double WidgetHeight = 26;
         private int mode;
+        private int position;
         private bool contentDirty = true;
         private string lastContentSignature;
         private double contentWidth;
@@ -610,6 +640,16 @@ namespace DeskVolt
             if (mode != 0) Refresh();
         }
 
+        public void SetPosition(int value)
+        {
+            int clamped = (value >= TaskbarLayout.PositionAuto && value <= TaskbarLayout.PositionRight)
+                ? value
+                : TaskbarLayout.PositionAuto;
+            if (position == clamped) return;
+            position = clamped;
+            if (mode != 0) Refresh();
+        }
+
         public void Update(List<DeviceReading> newReadings)
         {
             readings = newReadings == null ? new List<DeviceReading>() : newReadings
@@ -740,7 +780,7 @@ namespace DeskVolt
                 scale = childDpi / 96.0;
             }
             int widgetWidthPx = (int)Math.Ceiling(contentWidth * scale);
-            TaskbarPlacement placement = TaskbarLayout.Plan(snapshot, widgetWidthPx);
+            TaskbarPlacement placement = TaskbarLayout.Plan(snapshot, widgetWidthPx, position);
             if (!placement.CanShow)
             {
                 HandleHidden(placement.HideReason ?? "任务栏空间不足", forceHide);
@@ -750,21 +790,21 @@ namespace DeskVolt
             hideTimer.Stop();
             if (childSource != null)
             {
-                POINT position = new POINT();
-                position.X = placement.ScreenX;
-                position.Y = snapshot.Top + (int)Math.Round((snapshot.Bottom - snapshot.Top - WidgetHeight * scale) / 2);
+                POINT childPos = new POINT();
+                childPos.X = placement.ScreenX;
+                childPos.Y = snapshot.Top + (int)Math.Round((snapshot.Bottom - snapshot.Top - WidgetHeight * scale) / 2);
                 int width = widgetWidthPx;
                 int height = (int)Math.Ceiling(WidgetHeight * scale);
-                if (!ScreenToClient(snapshot.TaskbarHandle, ref position) || width <= 0 || height <= 0 ||
-                    ((position.X != childX || position.Y != childY || width != childWidth || height != childHeight) &&
-                    !SetWindowPos(childSource.Handle, IntPtr.Zero, position.X, position.Y, width, height,
+                if (!ScreenToClient(snapshot.TaskbarHandle, ref childPos) || width <= 0 || height <= 0 ||
+                    ((childPos.X != childX || childPos.Y != childY || width != childWidth || height != childHeight) &&
+                    !SetWindowPos(childSource.Handle, IntPtr.Zero, childPos.X, childPos.Y, width, height,
                         SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder)))
                 {
                     FailChild(snapshot.TaskbarHandle, "positioning failed");
                     RefreshInternal(forceHide);
                     return;
                 }
-                childX = position.X; childY = position.Y; childWidth = width; childHeight = height;
+                childX = childPos.X; childY = childPos.Y; childWidth = width; childHeight = height;
                 if (!IsWindowVisible(childSource.Handle))
                 {
                     // The taskbar's XAML bridge can cover a newly created child.
@@ -1040,11 +1080,58 @@ namespace DeskVolt
             return normalColor;
         }
 
-        private static string ShortTaskbarName(string name)
+        private static readonly string[] TaskbarNameSuffixes = new string[]
         {
-            if (string.Equals(name, "Razer BlackShark V2 Pro 2.4", StringComparison.OrdinalIgnoreCase))
-                return "黑鲨 V2 Pro";
-            return name;
+            " 2.4GHz", " 2.4G", " 2.4", " Wireless", " LIGHTSPEED", " Gaming Headset", " Gaming Mouse", " RGB"
+        };
+
+        private static readonly string[] TaskbarNamePrefixes = new string[]
+        {
+            "Logitech G ", "Logitech ", "SteelSeries ", "Attack Shark ",
+            "ASUS ROG ", "Corsair ", "Keychron ", "Microsoft ",
+            "HyperX ", "Pulsar ", "Razer ", "Dareu ", "ASUS "
+        };
+
+        internal static string ShortTaskbarName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            string s = name.Trim();
+            const int maxLen = 18;
+            if (s.Length <= maxLen) return s;
+
+            bool stripped;
+            do
+            {
+                stripped = false;
+                for (int i = 0; i < TaskbarNameSuffixes.Length; i++)
+                {
+                    string suffix = TaskbarNameSuffixes[i];
+                    if (s.Length > suffix.Length + 3 && s.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        s = s.Substring(0, s.Length - suffix.Length).TrimEnd();
+                        stripped = true;
+                        break;
+                    }
+                }
+            } while (stripped && s.Length > maxLen);
+
+            if (s.Length <= maxLen) return s;
+
+            for (int i = 0; i < TaskbarNamePrefixes.Length; i++)
+            {
+                string prefix = TaskbarNamePrefixes[i];
+                if (s.Length > prefix.Length + 3 && s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    string rest = s.Substring(prefix.Length).TrimStart();
+                    if (rest.Length >= 4 && !rest.StartsWith("无线", StringComparison.Ordinal))
+                    {
+                        s = rest;
+                    }
+                    break;
+                }
+            }
+
+            return s;
         }
 
         private UIElement BuildContent(List<DeviceReading> data)

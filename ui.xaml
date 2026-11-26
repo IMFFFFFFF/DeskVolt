@@ -1372,6 +1372,30 @@
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
+                    <TextBlock Text="显示位置" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Background="{DynamicResource SegmentTrackBrush}" CornerRadius="10" Padding="3">
+                      <Grid>
+                        <Border x:Name="TaskbarPosSegThumb" Background="{DynamicResource SegmentThumbBrush}"
+                                CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                Width="52" IsHitTestVisible="False">
+                          <Border.RenderTransform>
+                            <TranslateTransform x:Name="TaskbarPosSegSlide" X="0"/>
+                          </Border.RenderTransform>
+                        </Border>
+                        <StackPanel Orientation="Horizontal">
+                          <Button x:Name="TaskbarPosAutoOption" Style="{StaticResource SegmentOptionButton}" Content="自动"/>
+                          <Button x:Name="TaskbarPosLeftOption" Style="{StaticResource SegmentOptionButton}" Content="左侧"/>
+                          <Button x:Name="TaskbarPosRightOption" Style="{StaticResource SegmentOptionButton}" Content="右侧"/>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </Grid>
+
+                  <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
                     <TextBlock Text="状态颜色" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                     <WrapPanel Grid.Column="1" VerticalAlignment="Center">
                       <Button x:Name="TaskbarNormalColorButton" Style="{StaticResource GhostButton}" Content="正常" Padding="13,5" FontSize="11.5"/>

@@ -581,6 +581,38 @@ namespace DeskVolt
             };
             TaskbarPlacement p6 = TaskbarLayout.Plan(narrow, 310);
             check("narrow left-aligned taskbar hides when right space insufficient", !p6.CanShow && p6.HideReason == "右侧空间不足");
+
+            // Taskbar position preference (Auto / Left / Right)
+            var win11CenteredPref = new TaskbarSnapshot
+            {
+                Found = true, Visible = true, Centered = true,
+                Left = 0, Top = 1032, Right = 1920, Bottom = 1080,
+                StartLeft = 680, TrayLeft = 1700, RightBound = 1700
+            };
+            TaskbarPlacement pRight = TaskbarLayout.Plan(win11CenteredPref, 310, TaskbarLayout.PositionRight);
+            check("win11 centered docks right when user chooses right", pRight.CanShow && pRight.ScreenX == 1382 && pRight.StatusText == "已显示：任务栏右侧");
+            TaskbarPlacement pLeft = TaskbarLayout.Plan(win11CenteredPref, 310, TaskbarLayout.PositionLeft);
+            check("win11 centered docks left when user chooses left", pLeft.CanShow && pLeft.ScreenX == 8 && pLeft.StatusText == "已显示：任务栏左侧");
+
+            var win11RightFull = new TaskbarSnapshot
+            {
+                Found = true, Visible = true, Centered = true,
+                Left = 0, Top = 1032, Right = 1920, Bottom = 1080,
+                StartLeft = 680, TrayLeft = 1700, RightBound = 1200
+            };
+            TaskbarPlacement pRightFallback = TaskbarLayout.Plan(win11RightFull, 310, TaskbarLayout.PositionRight);
+            check("win11 centered falls back to left when right is full", pRightFallback.CanShow && pRightFallback.ScreenX == 8 && pRightFallback.StatusText == "已显示：任务栏左侧");
+
+            TaskbarPlacement pLeftFallback = TaskbarLayout.Plan(win10, 310, TaskbarLayout.PositionLeft);
+            check("win10 left-aligned safely falls back to right when user chooses left", pLeftFallback.CanShow && pLeftFallback.ScreenX == 1222 && pLeftFallback.StatusText == "已显示：任务栏右侧");
+
+            // Generic taskbar name shortening
+            check("taskbar short name keeps short model intact", TaskbarWidgetController.ShortTaskbarName("ATK X1 V2") == "ATK X1 V2");
+            check("taskbar short name trims trailing 2.4 and brand for long Razer headset", TaskbarWidgetController.ShortTaskbarName("Razer BlackShark V2 Pro 2.4") == "BlackShark V2 Pro");
+            check("taskbar short name trims Wireless and brand for SteelSeries headset", TaskbarWidgetController.ShortTaskbarName("SteelSeries Arctis Nova Pro Wireless") == "Arctis Nova Pro");
+            check("taskbar short name trims Wireless while preserving short brand", TaskbarWidgetController.ShortTaskbarName("HyperX Cloud Alpha Wireless") == "HyperX Cloud Alpha");
+            check("taskbar short name trims trailing RGB Wireless for Corsair", TaskbarWidgetController.ShortTaskbarName("Corsair Virtuoso RGB Wireless") == "Corsair Virtuoso");
+            check("taskbar short name trims brand prefix for long Razer mouse", TaskbarWidgetController.ShortTaskbarName("Razer DeathAdder V3 Pro") == "DeathAdder V3 Pro");
         }
     }
 }
