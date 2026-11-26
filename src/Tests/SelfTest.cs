@@ -522,6 +522,65 @@ namespace DeskVolt
                 if (File.Exists(file + ".tmp")) File.Delete(file + ".tmp");
                 if (Directory.Exists(directory)) Directory.Delete(directory);
             }
+
+            CheckTaskbarLayout(check);
+        }
+
+        private static void CheckTaskbarLayout(Action<string, bool> check)
+        {
+            var win11Centered = new TaskbarSnapshot
+            {
+                Found = true, Visible = true, Centered = true,
+                Left = 0, Top = 1032, Right = 1920, Bottom = 1080,
+                StartLeft = 640, TrayLeft = 1700, RightBound = 1700
+            };
+            TaskbarPlacement p1 = TaskbarLayout.Plan(win11Centered, 310);
+            check("win11 centered taskbar docks on left", p1.CanShow && p1.ScreenX == 8 && p1.StatusText == "已显示：任务栏左侧");
+
+            var win11Overflow = new TaskbarSnapshot
+            {
+                Found = true, Visible = true, Centered = true,
+                Left = 0, Top = 1032, Right = 1920, Bottom = 1080,
+                StartLeft = 220, TrayLeft = 1700, RightBound = 1700
+            };
+            TaskbarPlacement p2 = TaskbarLayout.Plan(win11Overflow, 310);
+            check("win11 centered falls back to right when left is full", p2.CanShow && p2.ScreenX == 1382 && p2.StatusText == "已显示：任务栏右侧");
+
+            var win10 = new TaskbarSnapshot
+            {
+                Found = true, Visible = true, Centered = false,
+                Left = 0, Top = 1040, Right = 1920, Bottom = 1080,
+                StartLeft = 0, TrayLeft = 1680, RightBound = 1540
+            };
+            TaskbarPlacement p3 = TaskbarLayout.Plan(win10, 310);
+            check("win10 horizontal taskbar docks right next to tray/weather", p3.CanShow && p3.ScreenX == 1222 && p3.StatusText == "已显示：任务栏右侧");
+
+            var win11Left = new TaskbarSnapshot
+            {
+                Found = true, Visible = true, Centered = false,
+                Left = 0, Top = 1032, Right = 1920, Bottom = 1080,
+                StartLeft = 0, TrayLeft = 1700, RightBound = 1700
+            };
+            TaskbarPlacement p4 = TaskbarLayout.Plan(win11Left, 310);
+            check("win11 left-aligned taskbar docks on right", p4.CanShow && p4.ScreenX == 1382 && p4.StatusText == "已显示：任务栏右侧");
+
+            var vertical = new TaskbarSnapshot
+            {
+                Found = true, Visible = true, Centered = false,
+                Left = 0, Top = 0, Right = 62, Bottom = 1080,
+                StartLeft = 0, TrayLeft = 0, RightBound = 62
+            };
+            TaskbarPlacement p5 = TaskbarLayout.Plan(vertical, 310);
+            check("vertical win10 taskbar hides widget cleanly", !p5.CanShow && p5.HideReason == "竖向任务栏，已隐藏");
+
+            var narrow = new TaskbarSnapshot
+            {
+                Found = true, Visible = true, Centered = false,
+                Left = 0, Top = 728, Right = 1024, Bottom = 768,
+                StartLeft = 0, TrayLeft = 760, RightBound = 760
+            };
+            TaskbarPlacement p6 = TaskbarLayout.Plan(narrow, 310);
+            check("narrow left-aligned taskbar hides when right space insufficient", !p6.CanShow && p6.HideReason == "右侧空间不足");
         }
     }
 }

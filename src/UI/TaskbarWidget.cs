@@ -25,11 +25,73 @@ namespace DeskVolt
         public int Bottom;
         public int StartLeft;
         public int TrayLeft;
+        public int RightBound;
         public string Reason;
 
         public int FreeLeft
         {
             get { return StartLeft - Left; }
+        }
+
+        public bool IsHorizontal
+        {
+            get { return (Right - Left) > (Bottom - Top) * 3; }
+        }
+    }
+
+    internal sealed class TaskbarPlacement
+    {
+        public bool CanShow;
+        public int ScreenX;
+        public string StatusText;
+        public string HideReason;
+    }
+
+    internal static class TaskbarLayout
+    {
+        internal static TaskbarPlacement Plan(TaskbarSnapshot snapshot, int widgetWidthPx)
+        {
+            var plan = new TaskbarPlacement();
+            if (snapshot == null || !snapshot.Found || !snapshot.Visible)
+            {
+                plan.HideReason = snapshot != null && !string.IsNullOrEmpty(snapshot.Reason)
+                    ? snapshot.Reason : "任务栏不可见";
+                return plan;
+            }
+            if (!snapshot.IsHorizontal)
+            {
+                plan.HideReason = "竖向任务栏，已隐藏";
+                return plan;
+            }
+
+            int barWidth = snapshot.Right - snapshot.Left;
+            int rightLimit = snapshot.RightBound > 0 ? snapshot.RightBound : snapshot.TrayLeft;
+            if (rightLimit <= 0 || rightLimit > snapshot.Right) rightLimit = snapshot.Right;
+
+            if (snapshot.Centered)
+            {
+                int leftAvail = snapshot.FreeLeft - 16;
+                if (leftAvail >= widgetWidthPx)
+                {
+                    plan.CanShow = true;
+                    plan.ScreenX = snapshot.Left + 8;
+                    plan.StatusText = "已显示：任务栏左侧";
+                    return plan;
+                }
+            }
+
+            int minRightStart = snapshot.Left + (int)Math.Round(barWidth * 0.52);
+            int rightAvail = rightLimit - minRightStart - 16;
+            if (rightAvail >= widgetWidthPx && rightLimit - widgetWidthPx - 8 >= snapshot.Left + 8)
+            {
+                plan.CanShow = true;
+                plan.ScreenX = rightLimit - widgetWidthPx - 8;
+                plan.StatusText = "已显示：任务栏右侧";
+                return plan;
+            }
+
+            plan.HideReason = snapshot.Centered ? "任务栏空间不足" : "右侧空间不足";
+            return plan;
         }
     }
 
@@ -120,9 +182,40 @@ namespace DeskVolt
             snapshot.TrayLeft = tray != IntPtr.Zero && GetWindowRect(tray, out trayRect)
                 ? trayRect.Left
                 : snapshot.Right;
+            snapshot.RightBound = FindRightBound(taskbar, snapshot);
 
             snapshot.Visible = true;
             return snapshot;
+        }
+
+        private static int FindRightBound(IntPtr taskbar, TaskbarSnapshot snapshot)
+        {
+            int limit = snapshot.TrayLeft > 0 ? snapshot.TrayLeft : snapshot.Right;
+            int barWidth = snapshot.Right - snapshot.Left;
+            if (barWidth <= 0) return limit;
+            int midpoint = snapshot.Left + barWidth / 2;
+            IntPtr child = IntPtr.Zero;
+            for (int i = 0; i < 64; i++)
+            {
+                child = FindWindowEx(taskbar, child, null, null);
+                if (child == IntPtr.Zero) break;
+                if (!IsWindowVisible(child)) continue;
+                var cls = new System.Text.StringBuilder(64);
+                if (GetClassName(child, cls, cls.Capacity) <= 0) continue;
+                string name = cls.ToString();
+                if (name.Equals("ReBarWindow32", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("DesktopWindowXamlSource", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("Windows.UI.Composition.DesktopWindowContentBridge", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("HwndWrapper[", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                RECT r;
+                if (!GetWindowRect(child, out r)) continue;
+                int w = r.Right - r.Left;
+                if (w <= 0 || w > barWidth / 3) continue;
+                if (r.Left >= midpoint && r.Left < limit && r.Right <= snapshot.Right + 2)
+                    limit = r.Left;
+            }
+            return limit;
         }
 
         public static bool IsFullscreenForeground()
@@ -170,9 +263,28 @@ namespace DeskVolt
             centeredLoaded = false;
         }
 
+        private static bool IsWindows11OrLater()
+        {
+            try
+            {
+                Version version = Environment.OSVersion.Version;
+                return version.Major > 10 || (version.Major == 10 && version.Build >= 22000);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static bool ReadCentered()
         {
             if (centeredLoaded) return cachedCentered;
+            if (!IsWindows11OrLater())
+            {
+                cachedCentered = false;
+                centeredLoaded = true;
+                return false;
+            }
             bool centered = true;
             try
             {
@@ -562,9 +674,9 @@ namespace DeskVolt
                 HandleHidden(snapshot.Reason ?? "任务栏不可见", forceHide);
                 return;
             }
-            if (!snapshot.Centered)
+            if (!snapshot.IsHorizontal)
             {
-                HandleHidden("徽标靠左，已隐藏", forceHide);
+                HandleHidden("竖向任务栏，已隐藏", forceHide);
                 return;
             }
             if (readings.Count == 0)
@@ -627,10 +739,11 @@ namespace DeskVolt
                 }
                 scale = childDpi / 96.0;
             }
-            int available = snapshot.FreeLeft - 16;
-            if (available < contentWidth * scale)
+            int widgetWidthPx = (int)Math.Ceiling(contentWidth * scale);
+            TaskbarPlacement placement = TaskbarLayout.Plan(snapshot, widgetWidthPx);
+            if (!placement.CanShow)
             {
-                HandleHidden("左侧空间不足", forceHide);
+                HandleHidden(placement.HideReason ?? "任务栏空间不足", forceHide);
                 return;
             }
 
@@ -638,9 +751,9 @@ namespace DeskVolt
             if (childSource != null)
             {
                 POINT position = new POINT();
-                position.X = snapshot.Left + 8;
+                position.X = placement.ScreenX;
                 position.Y = snapshot.Top + (int)Math.Round((snapshot.Bottom - snapshot.Top - WidgetHeight * scale) / 2);
-                int width = (int)Math.Ceiling(contentWidth * scale);
+                int width = widgetWidthPx;
                 int height = (int)Math.Ceiling(WidgetHeight * scale);
                 if (!ScreenToClient(snapshot.TaskbarHandle, ref position) || width <= 0 || height <= 0 ||
                     ((position.X != childX || position.Y != childY || width != childWidth || height != childHeight) &&
@@ -665,13 +778,13 @@ namespace DeskVolt
                     }
                     ShowWindow(childSource.Handle, 8); // SW_SHOWNA
                 }
-                Report("已显示：任务栏左侧");
+                Report(placement.StatusText);
                 return;
             }
 
             if (window.IsVisible && fallbackParent != snapshot.TaskbarHandle) window.Hide();
             window.Width = contentWidth;
-            window.Left = (snapshot.Left + 8) / scale;
+            window.Left = placement.ScreenX / scale;
             window.Top = (snapshot.Top + (snapshot.Bottom - snapshot.Top - window.Height * scale) / 2) / scale;
             bool showing = !window.IsVisible;
             if (showing) window.Show();
@@ -695,7 +808,7 @@ namespace DeskVolt
                 ReassertTopmost();
                 Log.Debug("Taskbar widget restored above taskbar");
             }
-            Report("已显示：任务栏左侧");
+            Report(placement.StatusText);
         }
 
         private static bool IsBehindTaskbar(IntPtr widget, IntPtr taskbar)
