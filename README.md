@@ -20,6 +20,12 @@
 
 ## 界面预览
 
+### 完整桌面任务栏实景（Win11 左下角 · Win10 右下角自动适配）
+
+![DeskVolt 桌面任务栏实景](assets/desktop-preview.png)
+
+### 主控制台（深色 / 浅色模式）
+
 | 深色模式 | 浅色模式 |
 | :---: | :---: |
 | ![DeskVolt Dark](assets/screenshot-dark.png) | ![DeskVolt Light](assets/screenshot-light.png) |
@@ -30,7 +36,7 @@
 
 很多无线鼠标、耳机、键盘和手柄需要各自安装臃肿的厂商驱动套件（动辄数百 MB 内存 + 后台常驻服务 + 账号登录），只为了看一眼剩余电量。
 
-**DeskVolt** 用一个约 350 KB 的单文件 `.exe` 解决这件事：
+**DeskVolt** 用一个约 412 KB 的单文件 `.exe` 解决这件事：
 
 - **跨品牌通用读取**：内置「通用蓝牙 / BLE GATT + 标准 HID + XInput 手柄 + 9 大外设品牌 2.4G 私有协议」双层探测引擎，不绑定单一品牌。
 - **极致轻巧低占用**：纯软件渲染（`RenderMode.SoftwareOnly`）、纯 Win32 托盘与颜色选择器（彻底脱离 WinForms）、事件驱动主题监听、隐藏到托盘清空视觉树并裁剪工作集，**后台常驻仅约 2.5 MB 物理内存**。
