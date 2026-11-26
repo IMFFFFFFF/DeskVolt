@@ -13,8 +13,7 @@ namespace DeskVolt
     {
         public const string AppName = "DeskVolt";
         public const string RegistryRoot = @"Software\DeskVolt";
-        // Update this URL to your own GitHub repository before publishing.
-        public const string DeviceRequestUrl = "https://github.com/YOUR_GITHUB_USERNAME/DeskVolt/issues/new?template=device_request.yml&title=%5BDevice%5D%20";
+        public const string DeviceRequestUrl = "https://github.com/IMFFFFFFF/DeskVolt/issues/new?template=device_request.yml&title=%5BDevice%5D%20";
 
         [STAThread]
         public static int Main(string[] args)
