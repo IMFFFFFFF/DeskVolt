@@ -9,7 +9,7 @@ using Drawing = System.Drawing;
 namespace DeskVolt
 {
     /// <summary>
-    /// FlClash x Windows 11 Fluent hover flyout shown while the cursor rests on
+    /// Windows 11 Fluent hover flyout shown while the cursor rests on
     /// the tray icon: pure vector icons, animated capsule bars and usage estimate.
     /// </summary>
     public static class TrayHoverWindow

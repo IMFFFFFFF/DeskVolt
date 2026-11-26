@@ -15,7 +15,7 @@ namespace DeskVolt
     }
 
     /// <summary>
-    /// FlClash x Windows 11 Fluent close confirmation dialog with Flyout entrance animation.
+    /// Windows 11 Fluent close confirmation dialog with Flyout entrance animation.
     /// </summary>
     public static class CloseConfirmWindow
     {

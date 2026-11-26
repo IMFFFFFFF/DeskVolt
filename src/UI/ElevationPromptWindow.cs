@@ -8,7 +8,7 @@ using System.Windows.Media.Effects;
 namespace DeskVolt
 {
     /// <summary>
-    /// FlClash x Windows 11 Fluent elevation prompt shown when running at Low Integrity.
+    /// Windows 11 Fluent elevation prompt shown when running at Low Integrity.
     /// </summary>
     public static class ElevationPromptWindow
     {

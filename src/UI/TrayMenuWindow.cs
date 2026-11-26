@@ -10,7 +10,7 @@ using Drawing = System.Drawing;
 namespace DeskVolt
 {
     /// <summary>
-    /// FlClash x Windows 11 Fluent tray context menu with vector icons,
+    /// Windows 11 Fluent tray context menu with vector icons,
     /// clean device rows, and a 3-button bottom action bar.
     /// </summary>
     public static class TrayMenuWindow

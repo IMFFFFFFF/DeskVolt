@@ -204,13 +204,13 @@ namespace DeskVolt
         }
 
         /// <summary>
-        /// FlClash (prism_ui) x Windows 11 Fluent surface hierarchy:
+        /// Windows 11 Fluent surface hierarchy:
         /// clean neutral canvas + frosted sidebar + pure white / lifted obsidian cards
         /// + vibrant accent tokens used strictly on interactive focal points.
         /// </summary>
         private static Dictionary<string, object> BuildPalette(bool dark, AccentPreset accentPreset)
         {
-            // Clean neutral Win11 / FlClash structural surfaces
+            // Clean neutral Win11 structural surfaces
             string bg = dark ? "#1A1918" : "#F4F5F7";
             string rail = dark ? "#131211" : "#EAECEF";
             string railHover = dark ? "#22201E" : "#E1E4EA";
@@ -229,7 +229,7 @@ namespace DeskVolt
 
             switch (accentPreset)
             {
-                case AccentPreset.Yellow: // FlClash Dark signature warm amber
+                case AccentPreset.Yellow: // Signature warm amber
                     if (dark)
                     {
                         primary = "#F59E3E"; onPrimary = "#2A1602";
@@ -271,7 +271,7 @@ namespace DeskVolt
                         pill = "#FCE7F3"; pillFg = "#9D174D"; heroTint = "#FDF0F7";
                     }
                     break;
-                default: // AccentPreset.Blue — FlClash Light / Win11 Fluent Blue
+                default: // AccentPreset.Blue — Win11 Fluent Blue
                     if (dark)
                     {
                         primary = "#4C9AFF"; onPrimary = "#081C36";

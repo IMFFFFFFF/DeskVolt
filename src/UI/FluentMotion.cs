@@ -120,7 +120,7 @@ namespace DeskVolt
         }
 
         /// <summary>
-        /// FlClash / Win11 segmented control sliding pill thumb.
+        /// Win11 segmented control sliding pill thumb.
         /// </summary>
         public static void AnimateSegmentThumb(Border thumb, TranslateTransform translate, double targetX, double targetWidth, bool animate)
         {
