@@ -1,0 +1,527 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace DeskVolt
+{
+    public static class SelfTest
+    {
+        public static bool Run()
+        {
+            var lines = new List<string>();
+            int passed = 0;
+            int failed = 0;
+
+            Action<string, bool> check = (name, condition) =>
+            {
+                if (condition) { passed++; lines.Add("PASS  " + name); }
+                else { failed++; lines.Add("FAIL  " + name); }
+            };
+
+            try
+            {
+                CheckChargeHistory(check);
+                CheckBatteryUsage(check);
+                CheckNordicRecovery(check);
+                CheckExpandedProtocols(check);
+
+                var monitor = new System.Drawing.Rectangle(0, 0, 1920, 1080);
+                check("borderless fullscreen hides taskbar widget", TaskbarGeometry.CoversScreen(monitor, monitor));
+                check("maximized work area keeps taskbar widget", !TaskbarGeometry.CoversScreen(
+                    new System.Drawing.Rectangle(-8, -8, 1936, 1056), monitor));
+                check("windowed app keeps taskbar widget", !TaskbarGeometry.CoversScreen(
+                    new System.Drawing.Rectangle(100, 100, 1280, 720), monitor));
+                check("fullscreen on negative-coordinate monitor", TaskbarGeometry.CoversScreen(
+                    new System.Drawing.Rectangle(-2560, -360, 2560, 1440),
+                    new System.Drawing.Rectangle(-2560, -360, 2560, 1440)));
+                check("fullscreen tolerance", TaskbarGeometry.CoversScreen(
+                    new System.Drawing.Rectangle(2, 2, 1916, 1076), monitor));
+                check("empty window is not fullscreen", !TaskbarGeometry.CoversScreen(
+                    System.Drawing.Rectangle.Empty, monitor));
+
+                byte[] descriptor =
+                {
+                    0x05, 0x06, 0x09, 0x01, 0x15, 0x00, 0x25, 0x64, 0x75, 0x08, 0x95, 0x01, 0x85, 0x03, 0xB1, 0x02,
+                    0x05, 0x06, 0x09, 0x20, 0x15, 0x00, 0x25, 0x64, 0x75, 0x08, 0x95, 0x01, 0x85, 0x03, 0xB1, 0x02
+                };
+                HidReportDescriptor parsed = HidReportDescriptor.Parse(descriptor);
+                HidReportField battery = parsed.FindBattery();
+                check("descriptor parses battery field", battery != null);
+                check("battery field bit offset is 8", battery != null && battery.BitOffset == 8);
+                check("battery field is a feature report", battery != null && battery.Type == HidReportType.Feature);
+                check("descriptor uses report ids", parsed.UsesReportIds);
+
+                byte[] featureBuffer = { 0x03, 0x05, 0x57 };
+                check("feature battery extraction = 87", HidReportDescriptor.ExtractBits(featureBuffer, 1, 8, 8, 100) == 87);
+                byte[] unnumbered = { 0x05, 0x57 };
+                check("unnumbered battery extraction = 87", HidReportDescriptor.ExtractBits(unnumbered, 0, 8, 8, 100) == 87);
+
+                byte[] razer = RazerProtocol.BuildRequest(91, 0x1F);
+                check("razer request length 91", razer.Length == 91);
+                check("razer request header", razer[6] == 0x02 && razer[7] == 0x07 && razer[8] == 0x80);
+                check("razer checksum 0x85", razer[89] == 0x85);
+                byte[] razerReply = new byte[91];
+                razerReply[1] = 0x02; razerReply[10] = 128;
+                check("razer battery = 50%", RazerProtocol.ParseBattery(razerReply) == 50);
+                check("razer rejects empty reply", RazerProtocol.ParseBattery(new byte[3]) == null);
+
+                byte[] razerHeadsetRequest = RazerHeadsetProtocol.BuildRequest(64);
+                check("razer headset request header", razerHeadsetRequest.Length == 64 &&
+                    razerHeadsetRequest[0] == 0x02 && razerHeadsetRequest[1] == 0x80 && razerHeadsetRequest[10] == 0x21);
+                byte[] razerHeadsetReply = new byte[64];
+                razerHeadsetReply[0] = 0x02; razerHeadsetReply[15] = 77;
+                check("razer headset battery = 77%", RazerHeadsetProtocol.ParseBattery(razerHeadsetReply) == 77);
+                razerHeadsetReply[15] = 0;
+                check("razer headset rejects zero", RazerHeadsetProtocol.ParseBattery(razerHeadsetReply) == null);
+
+                byte[] blackSharkBatteryReply = {
+                    0x02, 0x0E, 0x50, 0x49, 0x08, 0xC9, 0x3B, 0x63,
+                    0x0F, 0x00, 0x04, 0x00, 0x21, 0x01, 0x01, 0x64
+                };
+                check("blackshark accepts acknowledged battery reply",
+                    RazerHeadsetProtocol.ParseBlackSharkBattery(blackSharkBatteryReply) == 100);
+                blackSharkBatteryReply[12] = 0x20; blackSharkBatteryReply[15] = 1;
+                check("blackshark link reports are not battery readings",
+                    !RazerHeadsetProtocol.ParseBlackSharkBattery(blackSharkBatteryReply).HasValue);
+
+                byte[] nordic = Nordic52Protocol.BuildRequest();
+                check("nordic52 packet", nordic.Length == 17 && nordic[0] == 0x08 && nordic[1] == 0x04 && nordic[16] == 0x49);
+                byte[] nordicReply = new byte[17];
+                nordicReply[0] = 0x08; nordicReply[1] = 0x04; nordicReply[6] = 35;
+                bool wired;
+                int? nordicPercent = Nordic52Protocol.ParseBattery(nordicReply, out wired);
+                check("nordic52 battery = 35%", nordicPercent == 35 && !wired);
+
+                byte[] nordic54 = Nordic54Protocol.BuildRequest(1);
+                check("nordic54 packet", nordic54.Length == 64 && nordic54[2] == 0x72 && nordic54[6] == 0x07);
+                byte[] nordic54Reply = new byte[64];
+                nordic54Reply[1] = 0x72; nordic54Reply[5] = 0x07; nordic54Reply[7] = 100;
+                bool answered;
+                check("nordic54 battery = 100%", Nordic54Protocol.ParseBattery(nordic54Reply, out answered) == 100 && answered);
+
+                byte[] mchoseRequest = MchoseProtocol.BuildBatteryRequest(21);
+                check("mchose request header", mchoseRequest.Length == 21 && mchoseRequest[0] == 0x11 && mchoseRequest[1] == 0xF4 && mchoseRequest[2] == 0x55);
+                check("mchose caps 0x12 output to 0x11 size", MchoseProtocol.BuildBatteryRequest(64).Length == 21);
+                byte[] mchosePayload = new byte[20];
+                mchosePayload[0] = 0xE2; mchosePayload[1] = 0x01; mchosePayload[2] = 0x01; mchosePayload[4] = 76; mchosePayload[6] = 0x02;
+                byte[] mchoseName = Encoding.ASCII.GetBytes("K7 Ultra");
+                Buffer.BlockCopy(mchoseName, 0, mchosePayload, 9, mchoseName.Length);
+                byte[] mchosePacket = new byte[21];
+                mchosePacket[0] = 0x13;
+                for (int i = 0; i < 20; i++) mchosePacket[i + 1] = (byte)(mchosePayload[i] ^ 0xFF);
+                ProbeResult mchose = MchoseProtocol.ParseStatus(mchosePacket, null);
+                check("mchose battery = 76%", mchose != null && mchose.Percent == 76 && !mchose.Charging);
+                check("mchose device name", mchose != null && mchose.ModelName == "K7 Ultra");
+
+                var chargingLow = new DeviceReading { Name = "charging low", Percent = 5, Charging = true };
+                var dischargingMid = new DeviceReading { Name = "discharging mid", Percent = 40 };
+                var dischargingHigh = new DeviceReading { Name = "discharging high", Percent = 80 };
+                var priorityList = new List<DeviceReading> { chargingLow, dischargingHigh, dischargingMid };
+                check("priority skips charging low battery", DevicePriority.Primary(priorityList).Name == "discharging mid");
+                check("priority sort puts charging last", DevicePriority.Sort(priorityList)[2].Name == "charging low");
+                var allCharging = new List<DeviceReading>
+                {
+                    new DeviceReading { Name = "a", Percent = 30, Charging = true },
+                    new DeviceReading { Name = "b", Percent = 5, Charging = true }
+                };
+                check("priority falls back when all charging", DevicePriority.Primary(allCharging).Name == "b");
+
+                byte[] lamzu = new byte[9];
+                lamzu[1] = 0xA1; lamzu[6] = 0x83; lamzu[7] = 1; lamzu[8] = 87;
+                bool lamzuCharging;
+                check("lamzu battery = 87% charging", LamzuProtocol.ParseBattery(lamzu, out lamzuCharging) == 87 && lamzuCharging);
+
+                byte[] asus = new byte[12];
+                asus[1] = 0x12; asus[2] = 0x07; asus[5] = 76; asus[10] = 1;
+                bool asusCharging, asusFull;
+                check("asus battery = 76% charging", AsusProtocol.ParseBattery(asus, out asusCharging, out asusFull) == 76 && asusCharging);
+
+                byte[] hyperx = { 0x21, 0xBB, 0x0B, 55 };
+                check("hyperx alpha battery = 55%", HyperXProtocol.ParseAlpha(hyperx) == 55);
+
+                int flightPercent; bool flightCharging;
+                byte[] flight = { 0x21, 0xFF, 0x05, 0x0E, 0x94 };
+                check("hyperx flight battery = 25%", HyperXProtocol.ParseFlight(flight, out flightPercent, out flightCharging) && flightPercent == 25 && !flightCharging);
+                byte[] flightChargingPacket = { 0x21, 0xFF, 0x05, 0x10, 0x14 };
+                check("hyperx flight charging", HyperXProtocol.ParseFlight(flightChargingPacket, out flightPercent, out flightCharging) && flightCharging);
+
+                int flight20Percent; bool flight20Charging, flight20Full;
+                byte[] flight20 = { 0x21, 0xFF, 0x05, 0x0F, 0x50 };
+                check("hyperx flight 20-byte gauge = 85%", HyperXProtocol.ParseFlight20(flight20, out flight20Percent, out flight20Charging, out flight20Full) && flight20Percent == 85);
+                byte[] flight20Mid = { 0x21, 0xFF, 0x05, 0x0E, 0xCD };
+                HyperXProtocol.ParseFlight20(flight20Mid, out flight20Percent, out flight20Charging, out flight20Full);
+                check("hyperx flight 20-byte mid = 50%", flight20Percent == 50);
+                byte[] flight20ChargingPacket = { 0x21, 0xFF, 0x05, 0x10, 0x05 };
+                check("hyperx flight 20-byte charging", HyperXProtocol.ParseFlight20(flight20ChargingPacket, out flight20Percent, out flight20Charging, out flight20Full) && flight20Charging && flight20Percent == -1);
+
+                check("known model name", L10n.DisplayName(0x373B, 0x1031, "USB Receiver") == "ATK F1 Ultimate");
+                check("shared atk receiver does not guess model", L10n.DisplayName(0x373B, 0x11D9, "Wireless mouse 8k dongle-L") == "ATK 无线鼠标");
+                check("x1 v2 product name", L10n.DisplayName(0x373B, 0x11D9, "ATK X1 V2 8K Dongle") == "ATK X1 V2");
+                check("specific product name stays intact", L10n.DisplayName(0x373B, 0x11D9, "ATK A9 Ultimate 8K Dongle") == "ATK A9 Ultimate");
+                check("headset kind by name", L10n.KindFromName("HyperX Cloud III Wireless") == DeviceKind.Headset);
+                check("steelseries headset kind", L10n.KindFromName("SteelSeries Arctis Nova 7") == DeviceKind.Headset);
+                check("corsair headset kind", L10n.KindFromName("Corsair HS80 RGB Wireless") == DeviceKind.Headset);
+                check("xbox controller kind", L10n.KindFromName("Xbox Wireless Controller") == DeviceKind.Controller);
+                check("generic name detection", L10n.IsGenericName("2.4G Wireless Receiver"));
+                check("empty descriptor is safe", HidReportDescriptor.Parse(new byte[0]).Fields.Count == 0);
+                check("garbage descriptor is safe", HidReportDescriptor.Parse(new byte[] { 0xFF, 0xFF, 0xFF, 0x00 }).Fields.Count == 0);
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                lines.Add("EXCEPTION  " + ex);
+            }
+
+            lines.Add("");
+            lines.Add("RESULT  passed=" + passed + " failed=" + failed);
+            try
+            {
+                string dir = Log.LogDirectory;
+                if (string.IsNullOrEmpty(dir))
+                {
+                    string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    dir = string.IsNullOrEmpty(local)
+                        ? Path.Combine(Path.GetTempPath(), Program.AppName, "logs")
+                        : Path.Combine(local, Program.AppName, "logs");
+                }
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir, "selftest.log");
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+            }
+            catch { }
+            return failed == 0;
+        }
+
+        private static void CheckExpandedProtocols(Action<string, bool> check)
+        {
+            // SteelSeries headsets & mice
+            byte[] arctisReply = { 0x06, 0x18, 82, 0x01 };
+            ProbeResult arctis = SteelSeriesProtocol.ParseHeadset(arctisReply, 0x1260);
+            check("steelseries arctis 7 battery = 82%", arctis != null && arctis.Percent == 82 && !arctis.Charging && !arctis.Asleep);
+
+            byte[] arctisOff = { 0x06, 0x18, 0, 0x00 };
+            ProbeResult arctisSleep = SteelSeriesProtocol.ParseHeadset(arctisOff, 0x1260);
+            check("steelseries arctis 7 off reports asleep", arctisSleep != null && arctisSleep.Asleep);
+
+            byte[] novaReply = { 0x00, 0xB0, 0x03, 0x03, 0x02 };
+            ProbeResult nova = SteelSeriesProtocol.ParseHeadset(novaReply, 0x2202);
+            check("steelseries nova 7 coarse 3/4 = 75% charging", nova != null && nova.Percent == 75 && nova.Charging);
+
+            byte[] novaPro = new byte[16];
+            novaPro[6] = 6; novaPro[15] = 8;
+            ProbeResult pro = SteelSeriesProtocol.ParseHeadset(novaPro, 0x12E0);
+            check("steelseries nova pro 6/8 = 75%", pro != null && pro.Percent == 75 && !pro.Charging);
+
+            byte[] aeroxReply = { 0x00, 0xD2, (byte)(0x80 | 15) }; // (15-1)*5 = 70%, charging
+            ProbeResult aerox = SteelSeriesProtocol.ParseMouse(aeroxReply, false);
+            check("steelseries aerox mouse = 70% charging", aerox != null && aerox.Percent == 70 && aerox.Charging);
+
+            byte[] rivalReply = { 0x00, 0xAA, 64, 0x00, 0x00 };
+            ProbeResult rival = SteelSeriesProtocol.ParseMouse(rivalReply, true);
+            check("steelseries rival mouse = 64%", rival != null && rival.Percent == 64 && !rival.Charging);
+
+            // Corsair headset & slipstream mouse
+            byte[] hs80Reply = { 0x01, 0x00, 0x02, 0x00, 0xE8, 0x03 }; // 1000 -> 100%
+            check("corsair headset reply = 1000 (100%)", CorsairProtocol.ParseReply(hs80Reply, false, 8) == 1000);
+            byte[] slipstreamReply = { 0x00, 0x01, 0x02, 0x00, 0xEE, 0x02 }; // 750 -> 75%
+            check("corsair slipstream mouse reply = 750 (75%)", CorsairProtocol.ParseReply(slipstreamReply, true, 9) == 750);
+
+            // Razer BlackShark 2020 feature parsing
+            byte[] bs2020 = new byte[16];
+            bs2020[0] = 0xFF; bs2020[1] = 0x0A; bs2020[6] = 0xF1; bs2020[7] = 0x02; bs2020[8] = 0x05; bs2020[10] = 9; bs2020[11] = 68;
+            bool bsChg, bsFull;
+            check("razer blackshark 2020 = 68% charging", RazerHeadsetProtocol.ParseBlackShark2020(bs2020, out bsChg, out bsFull) == 68 && bsChg && !bsFull);
+
+            // XInput controller battery
+            int? xPct; string xNote;
+            check("xinput nimh medium = 65%", XInputBattery.Interpret(3, 2, out xPct, out xNote) && xPct == 65);
+            check("xinput rejects wired controller", !XInputBattery.Interpret(1, 3, out xPct, out xNote));
+            check("xinput rejects disconnected controller", !XInputBattery.Interpret(0, 0, out xPct, out xNote));
+
+            // BLE GATT battery parsing
+            byte[] gattOk = { 1, 0, 0, 0, 88 };
+            check("ble gatt battery = 88%", BluetoothGatt.ParseGattBatteryValue(gattOk, 5) == 88);
+            byte[] gattBad = { 1, 0, 0, 0, 140 };
+            check("ble gatt rejects >100%", !BluetoothGatt.ParseGattBatteryValue(gattBad, 5).HasValue);
+
+            // Generic HID 0x85 Battery System scaling & unit exponent
+            check("generic hid logical range scaling", GenericHidBatteryProtocol.ScaleToPercent(5, 0, 10) == 50);
+            check("generic hid 0x85 capacity ratio with exponents", GenericHidBatteryProtocol.ComputeCapacityPercent(300, 0x0F, 40, 0x00) == 75);
+        }
+
+        private static void CheckNordicRecovery(Action<string, bool> check)
+        {
+            byte[] valid = new byte[17];
+            valid[0] = 8; valid[1] = 4; valid[6] = 75;
+            int sends = 0, reads = 0, pauses = 0;
+            ProbeResult result = Nordic52Protocol.QueryBattery(alternate => { sends++; return true; },
+                timeout => { reads++; return valid; }, () => pauses++);
+            check("nordic succeeds without extra query", result != null && result.Percent == 75 && sends == 1 && pauses == 0);
+
+            sends = reads = pauses = 0;
+            bool alternateUsed = false;
+            result = Nordic52Protocol.QueryBattery(alternate => { sends++; alternateUsed = alternate; return true; },
+                timeout => { reads++; return reads == 1 ? null : valid; }, () => pauses++);
+            check("nordic timeout recovers with one alternate retry", result != null && result.Percent == 75 && sends == 2 && pauses == 1 && alternateUsed);
+
+            sends = reads = pauses = 0;
+            result = Nordic52Protocol.QueryBattery(alternate => { sends++; return true; },
+                timeout => { reads++; return reads == 1 ? new byte[] { 8, 3, 0 } : valid; }, () => pauses++);
+            check("nordic skips unrelated report before valid reply", result != null && result.Percent == 75 && sends == 1 && reads == 2 && pauses == 0);
+
+            sends = reads = pauses = 0;
+            result = Nordic52Protocol.QueryBattery(alternate => { sends++; return true; },
+                timeout => { reads++; return null; }, () => pauses++);
+            check("nordic timeout retries are bounded", result == null && sends == 2 && reads == 2 && pauses == 1);
+
+            sends = reads = 0;
+            result = Nordic52Protocol.QueryBattery(alternate => { sends++; return false; },
+                timeout => { reads++; return valid; }, () => { });
+            check("nordic send failure does not wait for reply", result == null && sends == 2 && reads == 0);
+
+            sends = reads = 0;
+            result = Nordic52Protocol.QueryBattery(alternate => { sends++; return true; },
+                timeout => { reads++; return new byte[] { 0 }; }, () => { });
+            check("nordic unrelated report flood is bounded", result == null && sends == 2 && reads <= 64);
+
+            ProbeResult unavailable = AtkProtocol.UnavailableResult();
+            check("atk query failure is not marked asleep", unavailable.BatteryUnavailable && !unavailable.Asleep);
+
+            // Nordic52 v1 CID/MID identity & voltage parsing
+            byte[] idReq = Nordic52Protocol.BuildIdentityRequest();
+            check("nordic52 identity request checksum = 0x3D", idReq.Length == 17 && idReq[0] == 0x08 && idReq[1] == 0x10 && idReq[16] == 0x3D);
+            byte[] idReply = new byte[17];
+            idReply[0] = 0x08; idReply[1] = 0x10; idReply[2] = 0x00; idReply[5] = 0x02; idReply[6] = 0x01; idReply[7] = 0x03;
+            int idSum = 0; for (int i = 0; i < 16; i++) idSum += idReply[i];
+            idReply[16] = (byte)((0x55 - (idSum & 0xFF)) & 0xFF);
+            int cid, mid;
+            check("nordic52 parses CID/MID 1,3 -> ATK A9 Ultimate",
+                Nordic52Protocol.ParseIdentity(idReply, out cid, out mid) && cid == 1 && mid == 3 &&
+                NordicModelCatalog.ResolveV1(cid, mid) == "ATK A9 Ultimate");
+            byte[] x1V2Reply = new byte[17];
+            x1V2Reply[0] = 0x08; x1V2Reply[1] = 0x10; x1V2Reply[5] = 0x03; x1V2Reply[6] = 0x01; x1V2Reply[7] = 0x0A; x1V2Reply[8] = 0x4A;
+            int x1Sum = 0; for (int i = 0; i < 16; i++) x1Sum += x1V2Reply[i];
+            x1V2Reply[16] = (byte)((0x55 - (x1Sum & 0xFF)) & 0xFF);
+            check("nordic52 parses 3-byte CID/MID 1,10 -> ATK X1 V2",
+                Nordic52Protocol.ParseIdentity(x1V2Reply, out cid, out mid) && cid == 1 && mid == 10 &&
+                NordicModelCatalog.ResolveV1(cid, mid) == "ATK X1 V2");
+            idReply[16] ^= 0xFF;
+            check("nordic52 rejects bad CID/MID checksum", !Nordic52Protocol.ParseIdentity(idReply, out cid, out mid));
+
+            byte[] voltReply = new byte[17];
+            voltReply[0] = 0x08; voltReply[1] = 0x04; voltReply[6] = 62; voltReply[7] = 0; voltReply[8] = 0x0F; voltReply[9] = 0x14; // 3860 mV
+            bool vWired; int? vMv;
+            check("nordic52 extracts voltage mV",
+                Nordic52Protocol.ParseBattery(voltReply, out vWired, out vMv) == 62 && vMv == 3860 && !vWired);
+
+            // Nordic54 v2 CID/MID identity & voltage parsing
+            byte[] v2IdReq = Nordic54Protocol.BuildIdentityRequest(1);
+            check("nordic54 identity request frame", v2IdReq.Length == 64 && v2IdReq[0] == 0x08 && v2IdReq[2] == 0x72 && v2IdReq[6] == 0x4A && v2IdReq[1] == 0xCB);
+            byte[] v2IdReply = new byte[64];
+            v2IdReply[0] = 0x08; v2IdReply[1] = 0x72; v2IdReply[2] = 0x00; v2IdReply[5] = 0x4A; v2IdReply[6] = 0x06; v2IdReply[8] = 0x02; v2IdReply[9] = 0x08;
+            check("nordic54 parses CID/MID 2,8 -> VXE R1 NK",
+                Nordic54Protocol.ParseIdentity(v2IdReply, out cid, out mid) && cid == 2 && mid == 8 &&
+                NordicModelCatalog.ResolveV2(cid, mid) == "VXE R1 NK");
+            byte[] v2Bat = new byte[64];
+            v2Bat[0] = 0x08; v2Bat[1] = 0x72; v2Bat[2] = 0x00; v2Bat[5] = 0x07; v2Bat[6] = 0x03; v2Bat[7] = 82; v2Bat[8] = 0xC6; v2Bat[9] = 0x0F; // 4038 mV LE
+            bool v2Ans; int? v2Mv;
+            check("nordic54 extracts little-endian voltage mV",
+                Nordic54Protocol.ParseBattery(v2Bat, out v2Ans, out v2Mv) == 82 && v2Ans && v2Mv == 4038);
+            check("v1 catalog maps ATK X1 Ultimate & VXE R1 Pro Max",
+                NordicModelCatalog.ResolveV1(2, 46) == "ATK X1 Ultimate" && NordicModelCatalog.ResolveV1(2, 27) == "VXE R1 Pro Max");
+            var group = new DeviceGroup { Key = "selftest-" + Guid.NewGuid().ToString("N"), Name = "ATK X1 V2", Kind = DeviceKind.Mouse };
+            DeviceReading reading = Scanner.ToReading(group, unavailable);
+            check("atk query failure keeps device card without previous battery", reading != null &&
+                reading.BatteryUnavailable && !reading.Percent.HasValue && reading.State == ChargeState.Unknown);
+            var fresh = new DeviceReading { Id = group.Key, Percent = 100, Full = true, Updated = DateTime.Now.AddMinutes(-2) };
+            BatteryCache.Apply(fresh);
+            BatteryCache.Apply(reading);
+            check("unavailable battery retains timestamp but not stale full state", reading.Percent == 100 &&
+                reading.Updated == fresh.Updated && reading.FromCache && !reading.Asleep && !reading.Full &&
+                !reading.Charging && reading.State == ChargeState.Unknown);
+        }
+
+        private static void CheckChargeHistory(Action<string, bool> check)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "DeskVolt-charge-selftest-" + Guid.NewGuid().ToString("N"));
+            string file = Path.Combine(directory, "charge-history.tsv");
+            try
+            {
+                var store = new ChargeHistoryStore(file);
+                var now = new DateTime(2026, 10, 25, 1, 0, 0, DateTimeKind.Utc);
+                var mouse = new DeviceReading { Id = "test-mouse", Percent = 40, Charging = true };
+                store.Observe(new[] { mouse }, now);
+                store.Observe(new[] { mouse }, now.AddMinutes(10));
+                check("charge start is not reset by refresh", store.Started(mouse.Id) == now);
+                store = new ChargeHistoryStore(file);
+                check("charge start survives restart", store.Started(mouse.Id) == now);
+                mouse.BatteryUnavailable = true; mouse.Charging = false;
+                store.Observe(new[] { mouse }, now.AddMinutes(15));
+                check("unavailable battery does not cancel charging session", store.Started(mouse.Id) == now);
+                mouse.Percent = 100; mouse.Full = true;
+                store.Observe(new[] { mouse }, now.AddMinutes(20));
+                check("unavailable battery cannot complete charging session", store.Records(mouse.Id).Count == 0);
+                mouse.BatteryUnavailable = false;
+
+                mouse.Percent = 100; mouse.Full = true; mouse.Charging = false; mouse.Asleep = true;
+                store.Observe(new[] { mouse }, now.AddMinutes(30));
+                check("sleeping battery cannot finish a charge", store.Records(mouse.Id).Count == 0);
+                mouse.Asleep = false; mouse.FromCache = true;
+                store.Observe(new[] { mouse }, now.AddMinutes(35));
+                check("cached full battery cannot finish a charge", store.Records(mouse.Id).Count == 0);
+                mouse.FromCache = false;
+                store.Observe(new[] { mouse }, now.AddSeconds(-1));
+                check("clock rollback cannot create negative charge duration", store.Records(mouse.Id).Count == 0);
+                store.Observe(new[] { mouse }, now.AddMinutes(90));
+                ChargeSession session = store.Records(mouse.Id).Single();
+                check("charge completion records time and duration", session.StartedUtc == now &&
+                    session.CompletedUtc == now.AddMinutes(90) && !store.Started(mouse.Id).HasValue);
+                store.Observe(new[] { mouse }, now.AddMinutes(91));
+                check("full battery refresh does not duplicate charge records", store.Records(mouse.Id).Count == 1);
+                store = new ChargeHistoryStore(file);
+                check("completed charge survives restart", store.Records(mouse.Id).Single().CompletedUtc == now.AddMinutes(90));
+
+                var headset = new DeviceReading { Id = "test-headset", Percent = 100, Full = true };
+                store.Observe(new[] { headset }, now);
+                check("initial full battery does not invent charging time", store.Records(headset.Id).Count == 0);
+                headset.Full = false; headset.Percent = 20; headset.Charging = true;
+                store.Observe(new[] { headset }, now);
+                headset.Disconnected = true; headset.Full = true;
+                store.Observe(new[] { headset }, now.AddMinutes(5));
+                check("disconnected device cannot complete charge", store.Records(headset.Id).Count == 0);
+                headset.Disconnected = false; headset.Full = false; headset.Charging = false;
+                store.Observe(new[] { headset }, now.AddMinutes(10));
+                check("unplugging below full cancels incomplete charge", !store.Started(headset.Id).HasValue && store.Records(headset.Id).Count == 0);
+                headset.Charging = true;
+                store.Observe(new[] { headset }, now.AddHours(2));
+                headset.Percent = 100; headset.Charging = false;
+                store.Observe(new[] { headset }, now.AddHours(3));
+                check("100 percent completes restarted session independently", store.Records(headset.Id).Single().StartedUtc == now.AddHours(2) && store.Records(mouse.Id).Count == 1);
+                check("charge duration format", ChargeHistory.Duration(TimeSpan.FromMinutes(90)) == "1 小时 30 分钟");
+                File.AppendAllText(file, "\nC\tbroken\t-1\t0\nC\tbroken\t9223372036854775807\t0\n");
+                store = new ChargeHistoryStore(file);
+                check("invalid charge records do not erase valid history", store.Records(headset.Id).Count == 1 && store.Records("broken").Count == 0);
+            }
+            finally
+            {
+                if (File.Exists(file)) File.Delete(file);
+                if (File.Exists(file + ".tmp")) File.Delete(file + ".tmp");
+                if (Directory.Exists(directory)) Directory.Delete(directory);
+            }
+        }
+
+        private static void CheckBatteryUsage(Action<string, bool> check)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "DeskVolt-usage-selftest-" + Guid.NewGuid().ToString("N"));
+            string file = Path.Combine(directory, "battery-usage.tsv");
+            try
+            {
+                var store = new BatteryUsageStore(file);
+                var now = new DateTime(2026, 11, 26, 1, 0, 0, DateTimeKind.Utc);
+                var mouse = new DeviceReading { Id = "usage-mouse", Name = "ATK X1 V2", Kind = DeviceKind.Mouse, Percent = 80 };
+
+                UsageEstimate baseline = store.Estimate(mouse);
+                check("usage provides realistic cold-start baseline immediately",
+                    baseline != null && baseline.IsBaseline && Math.Abs(baseline.Remaining.TotalHours - 28.8) < 0.2);
+
+                store.Observe(new[] { mouse }, now);
+                for (int step = 1; step <= 9; step++)
+                {
+                    if (step == 3) mouse.Percent = 79;
+                    else if (step == 6) mouse.Percent = 78;
+                    else if (step == 9) mouse.Percent = 77;
+                    store.Observe(new[] { mouse }, now.AddMinutes(step * 5));
+                }
+                UsageEstimate est = store.Estimate(mouse);
+                check("usage learns discharge rate after valid segment",
+                    store.SampleCount(mouse.Id) == 1 && est != null && !est.IsBaseline &&
+                    Math.Abs(est.RatePctPerHour - 4.0) < 0.05 && Math.Abs(est.Remaining.TotalHours - 19.25) < 0.25);
+
+                // Brief wireless sleep pause should preserve active segment without counting sleep time
+                var sleepy = new DeviceReading { Id = "usage-sleepy", Name = "ATK X1 V2", Kind = DeviceKind.Mouse, Percent = 50 };
+                store.Observe(new[] { sleepy }, now);
+                store.Observe(new[] { new DeviceReading { Id = sleepy.Id, Kind = DeviceKind.Mouse, Percent = 49 } }, now.AddMinutes(10));
+                store.Observe(new[] { new DeviceReading { Id = sleepy.Id, Kind = DeviceKind.Mouse, BatteryUnavailable = true } }, now.AddMinutes(12));
+                store.Observe(new[] { new DeviceReading { Id = sleepy.Id, Kind = DeviceKind.Mouse, BatteryUnavailable = true } }, now.AddMinutes(22));
+                store.Observe(new[] { new DeviceReading { Id = sleepy.Id, Kind = DeviceKind.Mouse, Percent = 49 } }, now.AddMinutes(24));
+                store.Observe(new[] { new DeviceReading { Id = sleepy.Id, Kind = DeviceKind.Mouse, Percent = 48 } }, now.AddMinutes(34));
+                store.Observe(new[] { new DeviceReading { Id = sleepy.Id, Kind = DeviceKind.Mouse, Percent = 47 } }, now.AddMinutes(44));
+                UsageEstimate sleepyEst = store.Estimate(new DeviceReading { Id = sleepy.Id, Kind = DeviceKind.Mouse, Percent = 47 });
+                check("usage pauses across brief mouse sleep without counting sleep duration",
+                    store.SampleCount(sleepy.Id) == 1 && sleepyEst != null && Math.Abs(sleepyEst.RatePctPerHour - 6.0) < 0.15);
+
+                // Coarse 5%-stepped device must not explode from a short first-edge drop; edge-to-edge measures accurately
+                var coarse = new DeviceReading { Id = "usage-coarse", Name = "ATK X1 V2", Kind = DeviceKind.Mouse, Percent = 35 };
+                store.Observe(new[] { coarse }, now);
+                coarse.Percent = 30;
+                store.Observe(new[] { coarse }, now.AddMinutes(6));
+                check("usage rejects short first-edge quantization spike on 5% step", store.SampleCount(coarse.Id) == 0);
+                for (int m = 12; m <= 30; m += 6) store.Observe(new[] { coarse }, now.AddMinutes(m));
+                coarse.Percent = 25;
+                store.Observe(new[] { coarse }, now.AddMinutes(36));
+                UsageEstimate coarseEst = store.Estimate(coarse);
+                check("usage measures unbiased edge-to-edge rate on 5% step device",
+                    store.SampleCount(coarse.Id) == 1 && coarseEst != null && Math.Abs(coarseEst.RatePctPerHour - 10.0) < 0.15);
+
+                // Active segment survives restart and finishes learning cleanly
+                var persisted = new DeviceReading { Id = "usage-persist", Kind = DeviceKind.Mouse, Percent = 60 };
+                store.Observe(new[] { persisted }, now);
+                persisted.Percent = 59;
+                store.Observe(new[] { persisted }, now.AddMinutes(10));
+                File.AppendAllText(file, "\nM\tbad\tNaN\t1\t1\t1\t1\nM\tbad2\t999\t1\t1\t1\t1\n");
+                store = new BatteryUsageStore(file);
+                persisted.Percent = 58;
+                store.Observe(new[] { persisted }, now.AddMinutes(20));
+                persisted.Percent = 57;
+                store.Observe(new[] { persisted }, now.AddMinutes(30));
+                UsageEstimate persistedEst = store.Estimate(persisted);
+                UsageEstimate reloaded = store.Estimate(mouse);
+                check("usage model and active segment survive restart and ignore corrupt rows",
+                    reloaded != null && Math.Abs(reloaded.RatePctPerHour - 4.0) < 0.05 &&
+                    store.SampleCount("bad") == 0 && store.SampleCount("bad2") == 0 &&
+                    store.SampleCount(persisted.Id) == 1 && persistedEst != null && Math.Abs(persistedEst.RatePctPerHour - 6.0) < 0.15);
+
+                var gapMouse = new DeviceReading { Id = "usage-gap", Percent = 90 };
+                store.Observe(new[] { gapMouse }, now);
+                gapMouse.Percent = 85;
+                store.Observe(new[] { gapMouse }, now.AddHours(2));
+                check("usage breaks segment across long idle gap", store.SampleCount(gapMouse.Id) == 0);
+
+                var chargingMouse = new DeviceReading { Id = mouse.Id, Percent = 50, Charging = true };
+                check("usage hides estimate while charging", store.Estimate(chargingMouse) == null);
+                var asleepMouse = new DeviceReading { Id = mouse.Id, Percent = 50, Asleep = true };
+                check("usage hides estimate while asleep", store.Estimate(asleepMouse) == null);
+
+                var headset = new DeviceReading { Id = "usage-headset", Percent = 60 };
+                store.Observe(new[] { headset }, now);
+                for (int step = 1; step <= 11; step++) store.Observe(new[] { headset }, now.AddMinutes(step * 5));
+                headset.Percent = 55;
+                store.Observe(new[] { headset }, now.AddMinutes(60));
+                UsageEstimate headsetEst = store.Estimate(headset);
+                check("usage handles 5 percent stepped devices",
+                    store.SampleCount(headset.Id) == 1 && headsetEst != null &&
+                    Math.Abs(headsetEst.RatePctPerHour - 5.0) < 0.05 && Math.Abs(headsetEst.Remaining.TotalHours - 11.0) < 0.2);
+
+                var rollback = new DeviceReading { Id = "usage-rollback", Percent = 70 };
+                store.Observe(new[] { rollback }, now);
+                rollback.Percent = 60;
+                store.Observe(new[] { rollback }, now.AddMinutes(-5));
+                check("usage ignores clock rollback", store.SampleCount(rollback.Id) == 0);
+
+                check("usage format minutes", BatteryUsage.FormatRemaining(TimeSpan.FromMinutes(42)) == "42 分钟");
+                check("usage format hours and minutes", BatteryUsage.FormatRemaining(TimeSpan.FromMinutes(155)) == "2 小时 35 分");
+                check("usage format multi-hour", BatteryUsage.FormatRemaining(TimeSpan.FromHours(30.4)) == "30 小时");
+                check("usage format days", BatteryUsage.FormatRemaining(TimeSpan.FromHours(84)) == "3.5 天");
+                check("usage format exact days", BatteryUsage.FormatRemaining(TimeSpan.FromHours(96)) == "4 天");
+            }
+            finally
+            {
+                if (File.Exists(file)) File.Delete(file);
+                if (File.Exists(file + ".tmp")) File.Delete(file + ".tmp");
+                if (Directory.Exists(directory)) Directory.Delete(directory);
+            }
+        }
+    }
+}

@@ -1,0 +1,29 @@
+name: Build & Self-Test
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile DeskVolt and run self-test
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: Upload DeskVolt executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskVolt-Windows
+          path: |
+            dist/DeskVolt.exe
+            dist/README.md
+            dist/LICENSE
+            dist/THIRD_PARTY_NOTICES.md

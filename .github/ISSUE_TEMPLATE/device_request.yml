@@ -1,0 +1,29 @@
+name: Device Support Request
+description: 提交未识别的无线鼠标、耳机、键盘或手柄以便适配
+title: "[Device] "
+labels: ["device-request"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: 品牌与型号
+      placeholder: 例如 Logitech G309 / Sony INZONE H9
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: 连接方式
+      options:
+        - 2.4G 接收器
+        - 蓝牙 / BLE
+        - USB 有线（充电中）
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 设备诊断信息
+      description: 打开 DeskVolt 左侧「清单」页，点击对应设备行或右上角「复制诊断信息」后粘贴到此处
+    validations:
+      required: true

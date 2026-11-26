@@ -1,0 +1,1419 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="DeskVolt"
+        Width="960" Height="620" MinWidth="780" MinHeight="500"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="CanResize"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI">
+
+  <shell:WindowChrome.WindowChrome>
+    <shell:WindowChrome CaptionHeight="54" ResizeBorderThickness="6" GlassFrameThickness="0"
+                        CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </shell:WindowChrome.WindowChrome>
+
+  <Window.Resources>
+    <Style TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"/>
+      <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+    </Style>
+
+    <!-- Win11 Fluent Ghost / Secondary Button -->
+    <Style x:Key="GhostButton" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource CardHighBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="13,6.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}"
+                    RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform>
+                <ScaleTransform x:Name="BtnScale" ScaleX="1" ScaleY="1"/>
+              </Border.RenderTransform>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GhostHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GhostPressedBrush}"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="0.965" Duration="0:0:0.08"/>
+                      <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="0.965" Duration="0:0:0.08"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                      <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.42"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Win11 Fluent Primary Accent Button -->
+    <Style x:Key="PrimaryButton" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource PrimaryButtonBgBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryButtonForegroundBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="16,7.5"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}"
+                    RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform>
+                <ScaleTransform x:Name="PScale" ScaleX="1" ScaleY="1"/>
+              </Border.RenderTransform>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PrimaryButtonHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PrimaryButtonPressedBrush}"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="PScale" Storyboard.TargetProperty="ScaleX" To="0.965" Duration="0:0:0.08"/>
+                      <DoubleAnimation Storyboard.TargetName="PScale" Storyboard.TargetProperty="ScaleY" To="0.965" Duration="0:0:0.08"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="PScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                      <DoubleAnimation Storyboard.TargetName="PScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- FlClash Segmented Pill Option Button (sits above sliding thumb) -->
+    <Style x:Key="SegmentOptionButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="14,6"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Opacity" Value="0.88"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.38"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- FlClash Accent Swatch Pill Button -->
+    <Style x:Key="AccentChipButton" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource CardHighBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="Padding" Value="12,6.5"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}"
+                    RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform>
+                <ScaleTransform x:Name="ChipScale" ScaleX="1" ScaleY="1"/>
+              </Border.RenderTransform>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GhostHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleX" To="0.95" Duration="0:0:0.08"/>
+                      <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleY" To="0.95" Duration="0:0:0.08"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14"/>
+                      <DoubleAnimation Storyboard.TargetName="ChipScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- FlClash / Win11 Fluent ToggleSwitch -->
+    <Style x:Key="FluentSwitch" TargetType="ToggleButton">
+      <Setter Property="Width" Value="44"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Grid Width="44" Height="24" Background="Transparent">
+              <Border x:Name="Track" CornerRadius="12" Background="{DynamicResource SwitchOffBrush}"
+                      BorderBrush="{DynamicResource SwitchBorderBrush}" BorderThickness="1"/>
+              <Border x:Name="Knob" Width="18" Height="18" CornerRadius="9"
+                      Background="{DynamicResource SwitchKnobBrush}" HorizontalAlignment="Left"
+                      VerticalAlignment="Center" Margin="3,0,0,0" RenderTransformOrigin="0.5,0.5">
+                <Border.RenderTransform>
+                  <TransformGroup>
+                    <ScaleTransform x:Name="KnobScale" ScaleX="1" ScaleY="1"/>
+                    <TranslateTransform x:Name="KnobSlide" X="0"/>
+                  </TransformGroup>
+                </Border.RenderTransform>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource SwitchOnBrush}"/>
+                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource SwitchOnBrush}"/>
+                <Setter TargetName="Knob" Property="Background" Value="{DynamicResource SwitchKnobOnBrush}"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="KnobSlide" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.19">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="KnobSlide" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.19">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="1.08" Duration="0:0:0.12"/>
+                      <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.12"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.12"/>
+                      <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.12"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Win11 NavigationView Sidebar Item Button -->
+    <Style x:Key="SidebarNavButton" TargetType="Button">
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="13,0,12,0"
+                    RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform>
+                <ScaleTransform x:Name="NavScale" ScaleX="1" ScaleY="1"/>
+              </Border.RenderTransform>
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource RailHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="NavScale" Storyboard.TargetProperty="ScaleX" To="0.975" Duration="0:0:0.07"/>
+                      <DoubleAnimation Storyboard.TargetName="NavScale" Storyboard.TargetProperty="ScaleY" To="0.975" Duration="0:0:0.07"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="NavScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.13"/>
+                      <DoubleAnimation Storyboard.TargetName="NavScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.13"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Sidebar Collapse / Expand Icon Button -->
+    <Style x:Key="IconGhostButton" TargetType="Button">
+      <Setter Property="Width" Value="32"/>
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform>
+                <ScaleTransform x:Name="IgScale" ScaleX="1" ScaleY="1"/>
+              </Border.RenderTransform>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource RailHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="IgScale" Storyboard.TargetProperty="ScaleX" To="0.92" Duration="0:0:0.07"/>
+                      <DoubleAnimation Storyboard.TargetName="IgScale" Storyboard.TargetProperty="ScaleY" To="0.92" Duration="0:0:0.07"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="IgScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.12"/>
+                      <DoubleAnimation Storyboard.TargetName="IgScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.12"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- FlClash Signature Circular Primary Action Button -->
+    <Style x:Key="CircleActionButton" TargetType="Button">
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Background" Value="{DynamicResource PrimaryButtonBgBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryButtonForegroundBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="17" RenderTransformOrigin="0.5,0.5">
+              <Border.RenderTransform>
+                <ScaleTransform x:Name="ActScale" ScaleX="1" ScaleY="1"/>
+              </Border.RenderTransform>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PrimaryButtonHoverBrush}"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="ActScale" Storyboard.TargetProperty="ScaleX" To="1.06" Duration="0:0:0.12">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                      <DoubleAnimation Storyboard.TargetName="ActScale" Storyboard.TargetProperty="ScaleY" To="1.06" Duration="0:0:0.12">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="ActScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14"/>
+                      <DoubleAnimation Storyboard.TargetName="ActScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PrimaryButtonPressedBrush}"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="ActScale" Storyboard.TargetProperty="ScaleX" To="0.92" Duration="0:0:0.07"/>
+                      <DoubleAnimation Storyboard.TargetName="ActScale" Storyboard.TargetProperty="ScaleY" To="0.92" Duration="0:0:0.07"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="ActScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14"/>
+                      <DoubleAnimation Storyboard.TargetName="ActScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.78"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Win11 Fluent ToolTip -->
+    <Style TargetType="ToolTip">
+      <Setter Property="Background" Value="{DynamicResource TooltipBgBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TooltipForegroundBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TooltipBorderBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="12,9"/>
+      <Setter Property="MaxWidth" Value="520"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Win11 Auto-Expanding Fluent Pill ScrollBar -->
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Grid Background="Transparent">
+                          <Border x:Name="ThumbBd" Width="4" HorizontalAlignment="Right" Margin="0,3,2,3"
+                                  Background="{DynamicResource ScrollThumbBrush}" CornerRadius="2" Opacity="0.5"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="ThumbBd" Property="Width" Value="6.5"/>
+                            <Setter TargetName="ThumbBd" Property="CornerRadius" Value="3.25"/>
+                            <Setter TargetName="ThumbBd" Property="Opacity" Value="0.92"/>
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}" Opacity="0" Focusable="False"/>
+                </Track.IncreaseRepeatButton>
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" Opacity="0" Focusable="False"/>
+                </Track.DecreaseRepeatButton>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Win11 Native-Style Vector Window Caption Buttons -->
+    <Style x:Key="WindowButton" TargetType="Button">
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Margin" Value="2,0,0,0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GhostHoverBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GhostPressedBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="CloseWindowButton" TargetType="Button" BasedOn="{StaticResource WindowButton}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#E81123"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#C81020"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <!-- Outer Window Shell -->
+  <Border BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
+          Background="{DynamicResource AppBackgroundBrush}">
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+
+      <!-- Left Collapsible Sidebar (FlClash x Win11 NavigationView) -->
+      <Border x:Name="SidebarHost" Grid.Column="0" Width="184"
+              Background="{DynamicResource RailBrush}"
+              BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0">
+        <Grid Margin="0,12,0,12">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+
+          <!-- Sidebar Top Brand + Collapse Toggle -->
+          <Grid Grid.Row="0" Height="34" Margin="14,0,12,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel x:Name="BrandArea" Orientation="Horizontal" VerticalAlignment="Center"
+                        ToolTip="DeskVolt · 无线外设电量控制台（纯本地读取，不联网）">
+              <Border Width="28" Height="28" CornerRadius="8.5" Background="{DynamicResource AccentBrush}">
+                <Viewbox Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <Canvas Width="24" Height="24">
+                    <Path Data="M 13.6,2 L 4.8,13.4 L 11.2,13.4 L 9.8,22 L 19.2,10.2 L 12.6,10.2 Z"
+                          Fill="{DynamicResource FabForegroundBrush}" SnapsToDevicePixels="False"/>
+                  </Canvas>
+                </Viewbox>
+              </Border>
+              <TextBlock x:Name="BrandTitleText" Text="DeskVolt" FontSize="15" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         VerticalAlignment="Center" Margin="9,0,0,0"/>
+            </StackPanel>
+
+            <Button x:Name="SidebarToggleButton" Grid.Column="1" Style="{StaticResource IconGhostButton}"
+                    ToolTip="展开或折叠侧边栏" HorizontalAlignment="Right">
+              <Viewbox Width="16" Height="16">
+                <Canvas Width="24" Height="24">
+                  <Path Data="M 4,6 A 2,2 0 0 1 6,4 H 18 A 2,2 0 0 1 20,6 V 18 A 2,2 0 0 1 18,20 H 6 A 2,2 0 0 1 4,18 Z M 9.5,4 V 20"
+                        Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.85"
+                        StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </Canvas>
+              </Viewbox>
+            </Button>
+          </Grid>
+
+          <!-- Navigation Items + Win11 Sliding Vertical Accent Indicator -->
+          <Grid Grid.Row="1" Margin="10,18,10,0" VerticalAlignment="Top"
+                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+
+            <StackPanel>
+              <!-- Dashboard -->
+              <Button x:Name="BatteryTab" Style="{StaticResource SidebarNavButton}" Margin="0,0,0,4" ToolTip="仪表盘">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <Viewbox Width="17" Height="17" VerticalAlignment="Center">
+                    <Canvas Width="24" Height="24">
+                      <Path x:Name="BatteryNavIcon"
+                            Data="M 3,5 A 2,2 0 0 1 5,3 H 9 A 2,2 0 0 1 11,5 V 10.5 A 2,2 0 0 1 9,12.5 H 5 A 2,2 0 0 1 3,10.5 Z M 13.5,5 A 2,2 0 0 1 15.5,3 H 19 A 2,2 0 0 1 21,5 V 7.5 A 2,2 0 0 1 19,9.5 H 15.5 A 2,2 0 0 1 13.5,7.5 Z M 13.5,13.5 A 2,2 0 0 1 15.5,11.5 H 19 A 2,2 0 0 1 21,13.5 V 19 A 2,2 0 0 1 19,21 H 15.5 A 2,2 0 0 1 13.5,19 Z M 3,16.5 A 2,2 0 0 1 5,14.5 H 9 A 2,2 0 0 1 11,16.5 V 19 A 2,2 0 0 1 9,21 H 5 A 2,2 0 0 1 3,19 Z"
+                            Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.9"
+                            StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Canvas>
+                  </Viewbox>
+                  <TextBlock x:Name="BatteryNavLabel" Text="仪表盘" FontSize="13" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             VerticalAlignment="Center" Margin="11,0,0,0"/>
+                </StackPanel>
+              </Button>
+
+              <!-- Inventory -->
+              <Button x:Name="DeviceTab" Style="{StaticResource SidebarNavButton}" Margin="0,0,0,4" ToolTip="设备清单">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <Viewbox Width="17" Height="17" VerticalAlignment="Center">
+                    <Canvas Width="24" Height="24">
+                      <Path x:Name="DeviceNavIcon"
+                            Data="M 9,6 H 20 M 9,12 H 20 M 9,18 H 20 M 4,6 H 5 M 4,12 H 5 M 4,18 H 5"
+                            Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="2.0"
+                            StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Canvas>
+                  </Viewbox>
+                  <TextBlock x:Name="DeviceNavLabel" Text="设备清单" FontSize="13"
+                             Foreground="{DynamicResource TextSecondaryBrush}"
+                             VerticalAlignment="Center" Margin="11,0,0,0"/>
+                </StackPanel>
+              </Button>
+
+              <!-- Settings -->
+              <Button x:Name="SettingsTab" Style="{StaticResource SidebarNavButton}" ToolTip="设置">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <Viewbox Width="17" Height="17" VerticalAlignment="Center">
+                    <Canvas Width="24" Height="24">
+                      <Path x:Name="SettingsNavIcon"
+                            Data="M 3,7.5 H 12.75 M 18.25,7.5 H 21 M 12.75,7.5 A 2.75,2.75 0 1 0 18.25,7.5 A 2.75,2.75 0 1 0 12.75,7.5 M 3,16.5 H 5.75 M 11.25,16.5 H 21 M 5.75,16.5 A 2.75,2.75 0 1 0 11.25,16.5 A 2.75,2.75 0 1 0 5.75,16.5"
+                            Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9"
+                            StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Canvas>
+                  </Viewbox>
+                  <TextBlock x:Name="SettingsNavLabel" Text="设置" FontSize="13"
+                             Foreground="{DynamicResource TextSecondaryBrush}"
+                             VerticalAlignment="Center" Margin="11,0,0,0"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+
+            <!-- Iconic Win11 / FlClash Left Accent Indicator Bar -->
+            <Border x:Name="NavActiveBar" Width="3.5" Height="18" CornerRadius="1.75"
+                    Background="{DynamicResource AccentBrush}"
+                    HorizontalAlignment="Left" VerticalAlignment="Top" Margin="1,11,0,0"
+                    IsHitTestVisible="False">
+              <Border.RenderTransform>
+                <TransformGroup>
+                  <ScaleTransform x:Name="NavBarScale" ScaleX="1" ScaleY="1" CenterY="9"/>
+                  <TranslateTransform x:Name="NavBarSlide" Y="0"/>
+                </TransformGroup>
+              </Border.RenderTransform>
+            </Border>
+          </Grid>
+
+          <!-- Sidebar Bottom Live Status Pill -->
+          <Border x:Name="SidebarFooterCard" Grid.Row="2" Margin="10,0,10,0"
+                  Background="{DynamicResource CardSurfaceBrush}"
+                  BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
+                  CornerRadius="10" Padding="11,8"
+                  ToolTip="后台监测状态">
+            <StackPanel x:Name="SidebarFooterStack" Orientation="Horizontal" VerticalAlignment="Center">
+              <Ellipse x:Name="FooterDot" Width="7.5" Height="7.5" Fill="{DynamicResource SuccessBrush}"
+                       VerticalAlignment="Center"/>
+              <TextBlock x:Name="RailRefreshText" Text="60s" FontSize="12" FontWeight="Medium"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         VerticalAlignment="Center" Margin="9,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="124"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- Right Main Workspace -->
+      <Grid Grid.Column="1">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="54"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Top Window Title Bar -->
+        <Grid Grid.Row="0" Margin="24,6,14,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock x:Name="PageTitle" Text="仪表盘" FontSize="20" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+            <Border x:Name="DemoBadge" Visibility="Collapsed" Margin="10,1,0,0"
+                    Background="{DynamicResource DemoBgBrush}" BorderBrush="{DynamicResource DemoBorderBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="8,2.5" VerticalAlignment="Center">
+              <TextBlock Text="演示数据" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource DemoTextBrush}"/>
+            </Border>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                      shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <!-- FlClash Top-Right Circular Refresh Action Button (Always accessible on Dashboard & Inventory) -->
+            <Button x:Name="RefreshButton" Style="{StaticResource CircleActionButton}"
+                    ToolTip="立即重新扫描设备电量（F5）" Margin="0,0,6,0">
+              <Grid RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                  <ScaleTransform x:Name="RefreshPulseScale" ScaleX="1" ScaleY="1"/>
+                </Grid.RenderTransform>
+                <Viewbox x:Name="RefreshSpinBox" Width="16" Height="16" RenderTransformOrigin="0.5,0.5">
+                  <Viewbox.RenderTransform>
+                    <RotateTransform x:Name="RefreshRotate" Angle="0"/>
+                  </Viewbox.RenderTransform>
+                  <Canvas Width="24" Height="24">
+                    <Path Data="M 19.5,12 A 7.5,7.5 0 1 1 18.14,7.70 M 18.5,3.5 V 8.0 H 14.0"
+                          Stroke="{DynamicResource RefreshGlyphBrush}" StrokeThickness="2.2"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                  </Canvas>
+                </Viewbox>
+                <Viewbox x:Name="RefreshCheckBox" Width="16" Height="16" Visibility="Collapsed">
+                  <Canvas Width="24" Height="24">
+                    <Path Data="M 5.5,12.5 L 10,17 L 18.5,7.5"
+                          Stroke="{DynamicResource RefreshGlyphBrush}" StrokeThickness="2.4"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                  </Canvas>
+                </Viewbox>
+              </Grid>
+            </Button>
+
+            <Border x:Name="HeaderActionDivider" Width="1" Height="16" Background="{DynamicResource DividerBrush}"
+                    Margin="4,0,6,0" VerticalAlignment="Center"/>
+
+            <!-- Win11 Native-Style Vector Window Controls -->
+            <Button x:Name="MinButton" Style="{StaticResource WindowButton}" ToolTip="最小化">
+              <Viewbox Width="11" Height="11">
+                <Canvas Width="16" Height="16">
+                  <Path Data="M 3,8 H 13" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </Canvas>
+              </Viewbox>
+            </Button>
+            <Button x:Name="MaxButton" Style="{StaticResource WindowButton}" ToolTip="最大化">
+              <Viewbox Width="11" Height="11">
+                <Canvas Width="16" Height="16">
+                  <Path x:Name="MaxGlyph" Data="M 3.5,3.5 H 12.5 V 12.5 H 3.5 Z"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.3" StrokeLineJoin="Round"/>
+                  <Path x:Name="RestoreGlyph" Visibility="Collapsed"
+                        Data="M 5,5 H 11.5 V 11.5 H 5 Z M 6.5,5 V 3.5 H 13 V 10 H 11.5"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.25" StrokeLineJoin="Round"/>
+                </Canvas>
+              </Viewbox>
+            </Button>
+            <Button x:Name="CloseButton" Style="{StaticResource CloseWindowButton}" ToolTip="关闭">
+              <Viewbox Width="11" Height="11">
+                <Canvas Width="16" Height="16">
+                  <Path Data="M 4,4 L 12,12 M 12,4 L 4,12"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                        StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </Canvas>
+              </Viewbox>
+            </Button>
+          </StackPanel>
+        </Grid>
+
+        <!-- Content Area with Win11 Drill-In / Entrance Transform -->
+        <Grid x:Name="ContentHost" Grid.Row="1" Margin="24,8,18,16" RenderTransformOrigin="0.5,0.25">
+          <Grid.RenderTransform>
+            <TransformGroup>
+              <ScaleTransform x:Name="ContentScale" ScaleX="1" ScaleY="1"/>
+              <TranslateTransform x:Name="ContentSlide" Y="0"/>
+            </TransformGroup>
+          </Grid.RenderTransform>
+
+          <!-- VIEW 0: Dashboard -->
+          <Grid x:Name="DashboardView">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- FlClash Hero Bento Summary Row -->
+            <Grid Grid.Row="0" Margin="0,0,6,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.55*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="1*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="1*"/>
+              </Grid.ColumnDefinitions>
+
+              <!-- Card 1: FlClash-style Hero Status Card -->
+              <Border Grid.Column="0" Height="98" Background="{DynamicResource CardSurfaceBrush}"
+                      BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                      CornerRadius="16">
+                <Border CornerRadius="15" Background="{DynamicResource HeroWaveBrush}">
+                  <Grid Margin="18,13,16,13">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Grid Grid.Column="0">
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                      </Grid.RowDefinitions>
+
+                      <!-- Hero Header: Icon + Label + Status Pill -->
+                      <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Viewbox Width="13" Height="13" VerticalAlignment="Center">
+                          <Canvas Width="24" Height="24">
+                            <Path Data="M 3,12 H 7 L 10,5 L 14,19 L 17,12 H 21"
+                                  Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="2.1"
+                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                          </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="监测状态" FontSize="12" FontWeight="Medium"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        <Border x:Name="HeroStatusBadge" Margin="8,0,0,0" CornerRadius="9"
+                                Background="{DynamicResource SuccessBgBrush}" Padding="8,2" VerticalAlignment="Center">
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="SummaryDot" Width="6" Height="6" Fill="{DynamicResource SuccessBrush}"
+                                     VerticalAlignment="Center"/>
+                            <TextBlock x:Name="HeroStatusBadgeText" Text="监测中" FontSize="10.5" FontWeight="Medium"
+                                       Foreground="{DynamicResource SuccessFgBrush}" Margin="5,0,0,0"
+                                       VerticalAlignment="Center"/>
+                          </StackPanel>
+                        </Border>
+                      </StackPanel>
+
+                      <!-- Hero Core Number -->
+                      <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,2">
+                        <TextBlock x:Name="SummaryValue" Text="0" FontFamily="Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI"
+                                   FontSize="30" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
+                                   TextOptions.TextFormattingMode="Ideal" VerticalAlignment="Bottom" LineHeight="32"/>
+                        <TextBlock x:Name="SummaryText" Text="台在线" FontSize="13" FontWeight="Medium"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Bottom"
+                                   Margin="6,0,0,4"/>
+                      </StackPanel>
+                    </Grid>
+
+                    <!-- Hero Right Circular Quick-Scan Button (Perfect Circle FlClash Focal Point) -->
+                    <Button x:Name="HeroScanButton" Grid.Column="1" Width="46" Height="46"
+                            VerticalAlignment="Center" Margin="10,0,2,0" Cursor="Hand" FocusVisualStyle="{x:Null}"
+                            Background="{DynamicResource PrimaryButtonBgBrush}"
+                            ToolTip="点击立即重新扫描外设">
+                      <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                          <Border x:Name="HeroBd" Background="{TemplateBinding Background}" CornerRadius="23"
+                                  RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                              <ScaleTransform x:Name="HeroBtnScale" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                              <Setter TargetName="HeroBd" Property="Background" Value="{DynamicResource PrimaryButtonHoverBrush}"/>
+                              <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                  <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="HeroBtnScale" Storyboard.TargetProperty="ScaleX" To="1.06" Duration="0:0:0.13">
+                                      <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                    </DoubleAnimation>
+                                    <DoubleAnimation Storyboard.TargetName="HeroBtnScale" Storyboard.TargetProperty="ScaleY" To="1.06" Duration="0:0:0.13">
+                                      <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                    </DoubleAnimation>
+                                  </Storyboard>
+                                </BeginStoryboard>
+                              </Trigger.EnterActions>
+                              <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                  <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="HeroBtnScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.15"/>
+                                    <DoubleAnimation Storyboard.TargetName="HeroBtnScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.15"/>
+                                  </Storyboard>
+                                </BeginStoryboard>
+                              </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                              <Setter TargetName="HeroBd" Property="Background" Value="{DynamicResource PrimaryButtonPressedBrush}"/>
+                              <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                  <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="HeroBtnScale" Storyboard.TargetProperty="ScaleX" To="0.93" Duration="0:0:0.07"/>
+                                    <DoubleAnimation Storyboard.TargetName="HeroBtnScale" Storyboard.TargetProperty="ScaleY" To="0.93" Duration="0:0:0.07"/>
+                                  </Storyboard>
+                                </BeginStoryboard>
+                              </Trigger.EnterActions>
+                              <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                  <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="HeroBtnScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14"/>
+                                    <DoubleAnimation Storyboard.TargetName="HeroBtnScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14"/>
+                                  </Storyboard>
+                                </BeginStoryboard>
+                              </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                              <Setter Property="Opacity" Value="0.72"/>
+                            </Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Button.Template>
+                      <Viewbox Width="20" Height="20">
+                        <Canvas Width="24" Height="24">
+                          <Path Data="M 13.6,2 L 4.8,13.4 L 11.2,13.4 L 9.8,22 L 19.2,10.2 L 12.6,10.2 Z"
+                                Fill="{DynamicResource RefreshGlyphBrush}" SnapsToDevicePixels="False"/>
+                        </Canvas>
+                      </Viewbox>
+                    </Button>
+                  </Grid>
+                </Border>
+              </Border>
+
+              <!-- Card 2: Priority Battery Card -->
+              <Border Grid.Column="2" Height="98" Background="{DynamicResource CardSurfaceBrush}"
+                      BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                      CornerRadius="16" Padding="16,12">
+                <Grid>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+
+                  <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Viewbox Width="13" Height="13" VerticalAlignment="Center">
+                      <Canvas Width="24" Height="24">
+                        <Path Data="M 4,7 A 2,2 0 0 1 6,5 H 16 A 2,2 0 0 1 18,7 V 17 A 2,2 0 0 1 16,19 H 6 A 2,2 0 0 1 4,17 Z M 20.5,10 V 14"
+                              Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="2"
+                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                      </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="优先关注" FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="6,0,0,0"/>
+                  </StackPanel>
+
+                  <TextBlock x:Name="SummaryFocusValue" Grid.Row="1" Text="—"
+                             FontFamily="Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI"
+                             FontSize="25" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
+                             TextOptions.TextFormattingMode="Ideal" VerticalAlignment="Center"/>
+
+                  <StackPanel Grid.Row="2">
+                    <TextBlock x:Name="SummaryDetail" Text="—" FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"/>
+                    <Border x:Name="SummaryFocusBarTrack" Height="4" CornerRadius="2"
+                            Background="{DynamicResource TrackBrush}" Margin="0,5,0,0" ClipToBounds="True">
+                      <Border x:Name="SummaryFocusBarFill" Height="4" Width="0" CornerRadius="2"
+                              Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left"/>
+                    </Border>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <!-- Card 3: Scan Info Card -->
+              <Border Grid.Column="4" Height="98" Background="{DynamicResource CardSurfaceBrush}"
+                      BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                      CornerRadius="16" Padding="16,12">
+                <Grid>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+
+                  <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Viewbox Width="13" Height="13" VerticalAlignment="Center">
+                      <Canvas Width="24" Height="24">
+                        <Path Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 1 0 12,3 M 12,7.5 V 12 L 15.2,13.8"
+                              Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="2"
+                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                      </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="最近扫描" FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="6,0,0,0"/>
+                  </StackPanel>
+
+                  <TextBlock x:Name="ScanTimeText" Grid.Row="1" Text="--:--"
+                             FontFamily="Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI"
+                             FontSize="25" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
+                             TextOptions.TextFormattingMode="Ideal" VerticalAlignment="Center"/>
+
+                  <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ScanSubText" Text="0 个接口" FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Background="{DynamicResource CardHighBrush}" CornerRadius="6"
+                            Padding="6,2" VerticalAlignment="Center">
+                      <TextBlock x:Name="ScanRateBadge" Text="60s" FontSize="10.5"
+                                 Foreground="{DynamicResource TextMutedBrush}"/>
+                    </Border>
+                  </Grid>
+                </Grid>
+              </Border>
+            </Grid>
+
+            <!-- Device Cards Scroll Grid -->
+            <ScrollViewer x:Name="CardScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+              <WrapPanel x:Name="CardPanel" Margin="0,2,0,12"/>
+            </ScrollViewer>
+
+            <!-- Empty State -->
+            <StackPanel x:Name="EmptyState" Grid.Row="1" Visibility="Collapsed"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
+              <Border Width="58" Height="58" CornerRadius="18" Background="{DynamicResource CardSurfaceBrush}"
+                      BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" HorizontalAlignment="Center">
+                <Viewbox Width="24" Height="24">
+                  <Canvas Width="24" Height="24">
+                    <Path Data="M 13.6,2 L 4.8,13.4 L 11.2,13.4 L 9.8,22 L 19.2,10.2 L 12.6,10.2 Z"
+                          Fill="{DynamicResource TextMutedBrush}" SnapsToDevicePixels="False"/>
+                  </Canvas>
+                </Viewbox>
+              </Border>
+              <TextBlock Text="未检测到无线设备" FontSize="15" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,14,0,0"/>
+              <Button x:Name="EmptyRescan" Style="{StaticResource PrimaryButton}" Content="立即重新扫描"
+                      HorizontalAlignment="Center" Margin="0,14,0,0"/>
+            </StackPanel>
+          </Grid>
+
+          <!-- VIEW 1: Device & Interface Inventory -->
+          <Border x:Name="InventoryView" Visibility="Collapsed" Margin="0,0,6,0"
+                  Background="{DynamicResource CardSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                  CornerRadius="16" ClipToBounds="True">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+
+              <!-- Inventory Top Bar: Segmented Filter + Search + Copy -->
+              <Grid Grid.Row="0" Margin="18,15,18,12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- FlClash Segmented Pill Filter (All vs Supported) -->
+                <Border Grid.Column="0" Background="{DynamicResource SegmentTrackBrush}" CornerRadius="10"
+                        Padding="3" VerticalAlignment="Center">
+                  <Grid>
+                    <Border x:Name="InvFilterThumb" Background="{DynamicResource SegmentThumbBrush}"
+                            CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                            Width="86" IsHitTestVisible="False">
+                      <Border.RenderTransform>
+                        <TranslateTransform x:Name="InvFilterSlide" X="0"/>
+                      </Border.RenderTransform>
+                    </Border>
+                    <StackPanel Orientation="Horizontal">
+                      <Button x:Name="InvFilterAllButton" Style="{StaticResource SegmentOptionButton}"
+                              Content="全部接口" Padding="13,5.5" FontSize="12"/>
+                      <Button x:Name="InvFilterSupportedButton" Style="{StaticResource SegmentOptionButton}"
+                              Content="已识别设备" Padding="13,5.5" FontSize="12"/>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+
+                <TextBlock x:Name="InventoryCount" Grid.Column="1" Text="· 0 个接口" FontSize="12"
+                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                           Margin="12,0,8,0" TextTrimming="CharacterEllipsis"/>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Border Width="196" Height="32" CornerRadius="9"
+                          Background="{DynamicResource InputBrush}"
+                          BorderBrush="{DynamicResource InputBorderBrush}" BorderThickness="1"
+                          Margin="0,0,8,0">
+                    <Grid Margin="10,0">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <Viewbox Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,7,0">
+                        <Canvas Width="24" Height="24">
+                          <Path Data="M 11,4 A 7,7 0 1 0 11,18 A 7,7 0 1 0 11,4 M 20,20 L 16.2,16.2"
+                                Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="2.1"
+                                StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Canvas>
+                      </Viewbox>
+                      <TextBlock x:Name="InventorySearchHint" Grid.Column="1" Text="筛选名称或 VID:PID" FontSize="11.5"
+                                 Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                                 IsHitTestVisible="False"/>
+                      <TextBox x:Name="InventorySearchBox" Grid.Column="1" Background="Transparent" BorderThickness="0"
+                               Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource TextPrimaryBrush}"
+                               FontSize="12" VerticalContentAlignment="Center" Padding="0"/>
+                    </Grid>
+                  </Border>
+                  <Button x:Name="CopyDiagButton" Style="{StaticResource GhostButton}" Content="复制诊断信息"
+                          Height="32" Padding="13,0" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Grid>
+
+              <!-- Table Header -->
+              <Border Grid.Row="1" Background="{DynamicResource CardHighBrush}"
+                      BorderBrush="{DynamicResource RowBorderBrush}" BorderThickness="0,1,0,1"
+                      Padding="18,9">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="0.65*"/>
+                    <ColumnDefinition Width="0.95*"/>
+                    <ColumnDefinition Width="1*"/>
+                    <ColumnDefinition Width="0.4*"/>
+                    <ColumnDefinition Width="1.35*"/>
+                    <ColumnDefinition Width="1.9*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="设备" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}"/>
+                  <TextBlock Grid.Column="1" Text="类型" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}"/>
+                  <TextBlock Grid.Column="2" Text="VID:PID" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}"/>
+                  <TextBlock Grid.Column="3" Text="用途页" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}"/>
+                  <TextBlock Grid.Column="4" Text="IF" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}"/>
+                  <TextBlock Grid.Column="5" Text="报告" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}"/>
+                  <TextBlock Grid.Column="6" Text="状态" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}"/>
+                </Grid>
+              </Border>
+
+              <!-- Table Body -->
+              <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="InventoryPanel" Margin="10,4,10,8"/>
+              </ScrollViewer>
+
+              <!-- Inventory Footer -->
+              <Border Grid.Row="3" Background="{DynamicResource CardHighBrush}"
+                      BorderBrush="{DynamicResource RowBorderBrush}" BorderThickness="0,1,0,0"
+                      Padding="18,10">
+                <Grid>
+                  <TextBlock Text="点击任意行复制诊断信息" FontSize="12"
+                             Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                  <Button x:Name="DeviceRequestButton" Style="{StaticResource PrimaryButton}" Content="提交适配请求"
+                          HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+            </Grid>
+          </Border>
+
+          <!-- VIEW 2: Settings (Minimal FlClash x Win11 Fluent Grouped Cards) -->
+          <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+            <StackPanel Margin="0,0,0,18">
+
+              <!-- Card 1: Appearance -->
+              <Border Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1" CornerRadius="16" Padding="20,16">
+                <StackPanel>
+                  <TextBlock Text="外观" FontSize="14.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                  <!-- Theme Mode Segmented Control -->
+                  <Grid Margin="0,13,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="颜色模式" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Background="{DynamicResource SegmentTrackBrush}" CornerRadius="10" Padding="3">
+                      <Grid>
+                        <Border x:Name="ThemeSegThumb" Background="{DynamicResource SegmentThumbBrush}"
+                                CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                Width="76" IsHitTestVisible="False">
+                          <Border.RenderTransform>
+                            <TranslateTransform x:Name="ThemeSegSlide" X="0"/>
+                          </Border.RenderTransform>
+                        </Border>
+                        <StackPanel Orientation="Horizontal">
+                          <Button x:Name="ThemeSystemOption" Style="{StaticResource SegmentOptionButton}" Content="跟随系统"/>
+                          <Button x:Name="ThemeLightOption" Style="{StaticResource SegmentOptionButton}" Content="浅色"/>
+                          <Button x:Name="ThemeDarkOption" Style="{StaticResource SegmentOptionButton}" Content="深色"/>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </Grid>
+
+                  <Border Height="1" Background="{DynamicResource RowBorderBrush}" Margin="0,13,0,13"/>
+
+                  <!-- Accent Color Swatches -->
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="强调色" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"/>
+                    <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                      <Button x:Name="AccentBlueOption" Style="{StaticResource AccentChipButton}">
+                        <StackPanel Orientation="Horizontal">
+                          <Ellipse Width="10" Height="10" Fill="#1677FF" VerticalAlignment="Center"/>
+                          <TextBlock Text="曜石蓝" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="AccentYellowOption" Style="{StaticResource AccentChipButton}" Margin="8,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                          <Ellipse Width="10" Height="10" Fill="#F59E3E" VerticalAlignment="Center"/>
+                          <TextBlock Text="琥珀橙" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="AccentGreenOption" Style="{StaticResource AccentChipButton}" Margin="8,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                          <Ellipse Width="10" Height="10" Fill="#22C55E" VerticalAlignment="Center"/>
+                          <TextBlock Text="薄荷绿" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="AccentPinkOption" Style="{StaticResource AccentChipButton}" Margin="8,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                          <Ellipse Width="10" Height="10" Fill="#EC4899" VerticalAlignment="Center"/>
+                          <TextBlock Text="樱花粉" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                    </WrapPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Card 2: Auto Refresh -->
+              <Border Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1" CornerRadius="16" Padding="20,15" Margin="0,12,0,0">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="自动刷新" FontSize="14.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                  <Border Grid.Column="1" Background="{DynamicResource SegmentTrackBrush}" CornerRadius="10"
+                          Padding="3" VerticalAlignment="Center">
+                    <Grid>
+                      <Border x:Name="RefreshSegThumb" Background="{DynamicResource SegmentThumbBrush}"
+                              CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                              Width="64" IsHitTestVisible="False">
+                        <Border.RenderTransform>
+                          <TranslateTransform x:Name="RefreshSegSlide" X="0"/>
+                        </Border.RenderTransform>
+                      </Border>
+                      <StackPanel Orientation="Horizontal">
+                        <Button x:Name="Refresh30Option" Style="{StaticResource SegmentOptionButton}" Content="30 秒"/>
+                        <Button x:Name="Refresh60Option" Style="{StaticResource SegmentOptionButton}" Content="60 秒"/>
+                        <Button x:Name="Refresh300Option" Style="{StaticResource SegmentOptionButton}" Content="5 分钟"/>
+                        <Button x:Name="RefreshOffOption" Style="{StaticResource SegmentOptionButton}" Content="关闭"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <!-- Card 3: System Tray & Close Behavior -->
+              <Border Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1" CornerRadius="16" Padding="20,16" Margin="0,12,0,0">
+                <StackPanel>
+                  <TextBlock Text="系统托盘" FontSize="14.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                  <Grid Margin="0,13,0,0">
+                    <TextBlock Text="显示托盘图标" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <ToggleButton x:Name="TrayEnabledSwitch" Style="{StaticResource FluentSwitch}"
+                                  AutomationProperties.Name="显示托盘图标" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+
+                  <Border Height="1" Background="{DynamicResource RowBorderBrush}" Margin="0,12,0,12"/>
+
+                  <Grid>
+                    <TextBlock Text="悬停显示电量卡片" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <ToggleButton x:Name="HoverEnabledSwitch" Style="{StaticResource FluentSwitch}"
+                                  AutomationProperties.Name="悬停显示电量卡片" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+
+                  <Border Height="1" Background="{DynamicResource RowBorderBrush}" Margin="0,12,0,12"/>
+
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="关闭按钮" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Background="{DynamicResource SegmentTrackBrush}" CornerRadius="10" Padding="3">
+                      <Grid>
+                        <Border x:Name="CloseSegThumb" Background="{DynamicResource SegmentThumbBrush}"
+                                CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                Width="78" IsHitTestVisible="False">
+                          <Border.RenderTransform>
+                            <TranslateTransform x:Name="CloseSegSlide" X="0"/>
+                          </Border.RenderTransform>
+                        </Border>
+                        <StackPanel Orientation="Horizontal">
+                          <Button x:Name="CloseAskOption" Style="{StaticResource SegmentOptionButton}" Content="每次询问"/>
+                          <Button x:Name="CloseTrayOption" Style="{StaticResource SegmentOptionButton}" Content="关闭到托盘"/>
+                          <Button x:Name="CloseExitOption" Style="{StaticResource SegmentOptionButton}" Content="直接退出"/>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Card 4: Taskbar Strip -->
+              <Border Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1" CornerRadius="16" Padding="20,16" Margin="0,12,0,0">
+                <StackPanel>
+                  <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Text="任务栏电量条" FontSize="14.5" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"/>
+                      <Border Background="{DynamicResource DemoBgBrush}" BorderBrush="{DynamicResource DemoBorderBrush}"
+                              BorderThickness="1" CornerRadius="7" Padding="7,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="实验性" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource DemoTextBrush}"/>
+                      </Border>
+                      <TextBlock x:Name="TaskbarStatusText" Text="已关闭" FontSize="11.5"
+                                 Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    </StackPanel>
+                    <ToggleButton x:Name="TaskbarEnabledSwitch" Style="{StaticResource FluentSwitch}"
+                                  AutomationProperties.Name="任务栏电量条" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+
+                  <Border Height="1" Background="{DynamicResource RowBorderBrush}" Margin="0,12,0,12"/>
+
+                  <Grid>
+                    <TextBlock Text="高对比度胶囊" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <ToggleButton x:Name="TaskbarContrastSwitch" Style="{StaticResource FluentSwitch}"
+                                  AutomationProperties.Name="高对比度胶囊" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+
+                  <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="状态颜色" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                      <Button x:Name="TaskbarNormalColorButton" Style="{StaticResource GhostButton}" Content="正常" Padding="13,5" FontSize="11.5"/>
+                      <Button x:Name="TaskbarWarnColorButton" Style="{StaticResource GhostButton}" Content="偏低" Padding="13,5" FontSize="11.5" Margin="6,0,0,0"/>
+                      <Button x:Name="TaskbarDangerColorButton" Style="{StaticResource GhostButton}" Content="过低" Padding="13,5" FontSize="11.5" Margin="6,0,0,0"/>
+                      <Button x:Name="TaskbarColorResetButton" Style="{StaticResource GhostButton}" Content="恢复默认" Padding="12,5" FontSize="11.5" Margin="10,0,0,0"/>
+                    </WrapPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Card 5: Tools -->
+              <Border Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1" CornerRadius="16" Padding="20,16" Margin="0,12,0,0">
+                <StackPanel>
+                  <TextBlock Text="工具" FontSize="14.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextPrimaryBrush}"/>
+                  <WrapPanel Margin="0,12,0,0">
+                    <Button x:Name="SettingsFolderButton" Style="{StaticResource GhostButton}" Content="打开文件夹" Padding="13,6.5" FontSize="12"/>
+                    <Button x:Name="SettingsLogButton" Style="{StaticResource GhostButton}" Content="打开日志" Padding="13,6.5" FontSize="12" Margin="8,0,0,0"/>
+                    <Button x:Name="SettingsTrayHelpButton" Style="{StaticResource GhostButton}" Content="托盘帮助" Padding="13,6.5" FontSize="12" Margin="8,0,0,0"/>
+                    <Button x:Name="SettingsElevateButton" Style="{StaticResource GhostButton}" Content="以管理员身份重启" Padding="13,6.5" FontSize="12" Margin="8,0,0,0"/>
+                    <Button x:Name="SettingsExitButton" Style="{StaticResource GhostButton}" Content="退出程序" Padding="13,6.5" FontSize="12" Margin="8,0,0,0"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Floating Win11 Toast Notification -->
+          <Border x:Name="Toast" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                  Margin="0,0,0,12" Background="{DynamicResource ToastBgBrush}"
+                  BorderBrush="{DynamicResource ToastBorderBrush}"
+                  BorderThickness="1" CornerRadius="12" Padding="16,8.5" Opacity="0" IsHitTestVisible="False">
+            <Border.RenderTransform>
+              <TranslateTransform x:Name="ToastSlide" Y="12"/>
+            </Border.RenderTransform>
+            <TextBlock x:Name="ToastText" Text="" FontSize="12" FontWeight="Medium"
+                       Foreground="{DynamicResource ToastTextBrush}"/>
+          </Border>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

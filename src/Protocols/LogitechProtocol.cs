@@ -1,0 +1,254 @@
+using System;
+using System.Linq;
+using System.Threading;
+
+namespace DeskVolt
+{
+    public sealed class LogitechProtocol : HidProtocol
+    {
+        private const byte ShortReport = 0x10, LongReport = 0x11, SoftwareId = 0x01, RootFeature = 0x00;
+        private const ushort UnifiedBattery = 0x1004, BatteryStatus = 0x1000, BatteryVoltage = 0x1001, DeviceName = 0x0005, DeviceFriendlyName = 0x0007;
+
+        public override string Name { get { return "Logitech HID++ 2.0"; } }
+        public override bool Matches(DeviceGroup group) { return group.Vid == 0x046D && group.Interfaces.Any(i => i.UsagePage == 0xFF00); }
+
+        public override ProbeResult Probe(DeviceGroup group)
+        {
+            HidInterfaceInfo shortIface = group.Interfaces.FirstOrDefault(i => i.UsagePage == 0xFF00 && i.Usage == 0x0001) ?? group.Interfaces.FirstOrDefault(i => i.UsagePage == 0xFF00);
+            HidInterfaceInfo longIface = group.Interfaces.FirstOrDefault(i => i.UsagePage == 0xFF00 && i.Usage == 0x0002) ?? shortIface;
+            if (shortIface == null) return null;
+
+            string error;
+            using (HidHandle shortHandle = HidHandle.Open(shortIface.Path, true, out error))
+            {
+                if (shortHandle == null) return null;
+                using (HidHandle longHandle = longIface == shortIface ? null : HidHandle.Open(longIface.Path, true, out error))
+                {
+                    HidHandle longH = longHandle ?? shortHandle;
+                    byte dev = ResolveDeviceIndex(shortHandle, longH);
+                    if (dev == 0) { Thread.Sleep(180); dev = ResolveDeviceIndex(shortHandle, longH); }
+                    if (dev == 0)
+                    {
+                        if (L10n.IsWireless(group.Vid, group.Pid, group.Product)) return Result(null, false, false, true, Name, "接收器在线，设备未唤醒");
+                        return null;
+                    }
+                    Thread.Sleep(260);
+                    ProbeResult legacy = ReadLegacyBattery(shortHandle, longH, dev);
+                    if (legacy != null) return legacy;
+
+                    int featureIndex = BatteryFeature(shortHandle, longH, dev, UnifiedBattery);
+                    if (featureIndex > 0)
+                    {
+                        byte[] response = CallLong(shortHandle, longH, dev, (byte)featureIndex, 0x01, 0, 0, 0, 320);
+                        if (response != null && response.Length >= 7)
+                        {
+                            int percent = response[4];
+                            if (percent >= 0 && percent <= 100)
+                            {
+                                int chargingStatus = response[6];
+                                bool charging = chargingStatus == 1 || chargingStatus == 2 || chargingStatus == 4;
+                                bool full = chargingStatus == 3 || percent >= 100;
+                                return NamedResult(Result(percent, charging && percent < 100, full, false, Name, "Logitech UnifiedBattery · 设备索引 " + dev), shortHandle, longH, dev);
+                            }
+                        }
+                    }
+                    featureIndex = BatteryFeature(shortHandle, longH, dev, BatteryStatus);
+                    if (featureIndex > 0)
+                    {
+                        byte[] response = CallLong(shortHandle, longH, dev, (byte)featureIndex, 0x00, 0, 0, 0, 320);
+                        if (response != null && response.Length >= 7)
+                        {
+                            int percent = response[4];
+                            if (percent >= 0 && percent <= 100)
+                            {
+                                int chargingStatus = response[6];
+                                bool charging = chargingStatus == 1 || chargingStatus == 2 || chargingStatus == 4;
+                                bool full = chargingStatus == 3 || percent >= 100;
+                                return NamedResult(Result(percent, charging && percent < 100, full, false, Name, "Logitech BatteryStatus · 设备索引 " + dev), shortHandle, longH, dev);
+                            }
+                        }
+                    }
+                    featureIndex = BatteryFeature(shortHandle, longH, dev, BatteryVoltage);
+                    if (featureIndex > 0)
+                    {
+                        byte[] response = CallLong(shortHandle, longH, dev, (byte)featureIndex, 0x00, 0, 0, 0, 320);
+                        if (response != null && response.Length >= 7)
+                        {
+                            int millivolts = (response[4] << 8) | response[5];
+                            int? percent = VoltageToPercent(millivolts);
+                            if (percent.HasValue)
+                            {
+                                int flags = response[6];
+                                bool charging = (flags & 0x80) != 0;
+                                bool full = percent.Value >= 100 || (charging && (flags & 0x03) == 0x01);
+                                return NamedResult(Result(percent, charging && percent.Value < 100, full, false, Name, "Logitech BatteryVoltage · 设备索引 " + dev + " · " + millivolts + " mV"), shortHandle, longH, dev);
+                            }
+                        }
+                    }
+                    return null;
+                }
+            }
+        }
+
+        private static int? VoltageToPercent(int millivolts)
+        {
+            int[,] curve = new int[,] { { 4186, 100 }, { 4067, 90 }, { 3989, 80 }, { 3922, 70 }, { 3859, 60 }, { 3811, 50 }, { 3778, 40 }, { 3751, 30 }, { 3717, 20 }, { 3671, 10 }, { 3646, 5 }, { 3579, 2 }, { 3500, 0 } };
+            if (millivolts >= curve[0, 0]) return curve[0, 1];
+            if (millivolts <= curve[curve.GetLength(0) - 1, 0]) return curve[curve.GetLength(0) - 1, 1];
+            for (int i = 0; i < curve.GetLength(0) - 1; i++)
+            {
+                if (millivolts <= curve[i, 0] && millivolts >= curve[i + 1, 0])
+                {
+                    double value = curve[i + 1, 1] + (curve[i, 1] - curve[i + 1, 1]) * (millivolts - curve[i + 1, 0]) / (double)(curve[i, 0] - curve[i + 1, 0]);
+                    return (int)Math.Round(value);
+                }
+            }
+            return null;
+        }
+
+        private static byte ResolveDeviceIndex(HidHandle shortH, HidHandle longH)
+        {
+            for (byte dev = 1; dev <= 6; dev++)
+            {
+                byte[] response = Call(shortH, longH, dev, RootFeature, 0x01, 0, 0, 0xAA, 140);
+                if (response != null && response.Length > 6 && response[6] == 0xAA) return dev;
+            }
+            byte[] direct = Call(shortH, longH, 0xFF, RootFeature, 0x01, 0, 0, 0xAA, 180);
+            if (direct != null && direct.Length > 6 && direct[6] == 0xAA) return 0xFF;
+            return 0;
+        }
+
+        private static ProbeResult NamedResult(ProbeResult result, HidHandle shortH, HidHandle longH, byte dev)
+        {
+            if (result == null) return null;
+            string name = ReadDeviceName(shortH, longH, dev);
+            if (!string.IsNullOrEmpty(name)) result.ModelName = name;
+            return result;
+        }
+
+        private static string ReadDeviceName(HidHandle shortH, HidHandle longH, byte dev)
+        {
+            ushort[] features = new ushort[] { DeviceName, DeviceFriendlyName };
+            foreach (ushort feature in features)
+            {
+                int featureIndex = FeatureIndex(shortH, longH, dev, feature);
+                if (featureIndex <= 0) continue;
+                byte[] lengthReply = CallLong(shortH, longH, dev, (byte)featureIndex, 0x00, 0, 0, 0, 260);
+                if (lengthReply == null || lengthReply.Length < 5) continue;
+                int length = lengthReply[4];
+                if (length < 1 || length > 96) continue;
+                var name = new System.Text.StringBuilder();
+                for (int offset = 0; offset < length; offset += 16)
+                {
+                    byte[] chunk = CallLong(shortH, longH, dev, (byte)featureIndex, 0x01, (byte)offset, 0, 0, 260);
+                    if (chunk == null || chunk.Length < 5) break;
+                    for (int i = 4; i < chunk.Length; i++)
+                    {
+                        if (chunk[i] == 0) break;
+                        name.Append((char)chunk[i]);
+                    }
+                }
+                string value = name.ToString().Trim();
+                if (value.Length > 0) return value;
+            }
+            return null;
+        }
+
+        private static ProbeResult ReadLegacyBattery(HidHandle shortH, HidHandle longH, byte dev)
+        {
+            var request = new byte[] { ShortReport, dev, 0x81, 0x0D, 0, 0, 0 };
+            if (!shortH.Write(request, 280)) return null;
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(450);
+            while (DateTime.UtcNow < deadline)
+            {
+                byte[] response = shortH.Read(20, 90);
+                if (response != null && IsLegacyBatteryResponse(response, dev)) return NamedResult(LegacyBatteryResult(response, dev), shortH, longH, dev);
+                if (longH != shortH)
+                {
+                    response = longH.Read(20, 90);
+                    if (response != null && IsLegacyBatteryResponse(response, dev)) return NamedResult(LegacyBatteryResult(response, dev), shortH, longH, dev);
+                }
+            }
+            return null;
+        }
+
+        private static bool IsLegacyBatteryResponse(byte[] response, byte dev)
+        {
+            return response != null && response.Length >= 7 && response[1] == dev && response[2] == 0x81 && response[3] == 0x0D;
+        }
+
+        private static ProbeResult LegacyBatteryResult(byte[] response, byte dev)
+        {
+            int percent = response[4];
+            if (percent < 0 || percent > 100) return null;
+            int status = response[6] >> 6;
+            bool charging = status == 1;
+            bool full = status == 2 || percent >= 100;
+            return Result(percent, charging && percent < 100, full, false, "Logitech HID++ 1.0", "BatteryMileage · 设备索引 " + dev);
+        }
+
+        private static int FeatureIndex(HidHandle shortH, HidHandle longH, byte dev, ushort featureId)
+        {
+            byte[] response = CallLong(shortH, longH, dev, RootFeature, 0x00, (byte)(featureId >> 8), (byte)(featureId & 0xFF), 0, 220);
+            if (response == null || response.Length < 5) return 0;
+            return response[4];
+        }
+
+        private static int BatteryFeature(HidHandle shortH, HidHandle longH, byte dev, ushort featureId)
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                int index = FeatureIndex(shortH, longH, dev, featureId);
+                if (index > 0) return index;
+                Call(shortH, longH, dev, RootFeature, 0x01, 0, 0, 0xAA, 220);
+                Thread.Sleep(180);
+            }
+            return 0;
+        }
+
+        private static byte[] Call(HidHandle shortH, HidHandle longH, byte dev, byte featureIndex, byte function, byte p0, byte p1, byte p2, int timeoutMs)
+        {
+            var request = new byte[] { ShortReport, dev, featureIndex, (byte)((function << 4) | SoftwareId), p0, p1, p2 };
+            if (!shortH.Write(request, 250)) return null;
+            byte address = request[3];
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (DateTime.UtcNow < deadline)
+            {
+                byte[] response = shortH.Read(20, 90);
+                if (response != null && IsMatch(response, dev, featureIndex, address)) return response;
+                if (longH != shortH)
+                {
+                    response = longH.Read(20, 90);
+                    if (response != null && IsMatch(response, dev, featureIndex, address)) return response;
+                }
+            }
+            return null;
+        }
+
+        private static byte[] CallLong(HidHandle shortH, HidHandle longH, byte dev, byte featureIndex, byte function, byte p0, byte p1, byte p2, int timeoutMs)
+        {
+            if (longH == null) return null;
+            var request = new byte[20];
+            request[0] = LongReport; request[1] = dev; request[2] = featureIndex; request[3] = (byte)((function << 4) | SoftwareId); request[4] = p0; request[5] = p1; request[6] = p2;
+            if (!longH.Write(request, 250)) return null;
+            byte address = request[3];
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (DateTime.UtcNow < deadline)
+            {
+                byte[] response = longH.Read(20, 90);
+                if (response != null && IsMatch(response, dev, featureIndex, address)) return response;
+                if (shortH != longH)
+                {
+                    response = shortH.Read(20, 90);
+                    if (response != null && IsMatch(response, dev, featureIndex, address)) return response;
+                }
+            }
+            return null;
+        }
+
+        private static bool IsMatch(byte[] response, byte dev, byte featureIndex, byte address)
+        {
+            return response.Length >= 4 && response[1] == dev && !(response[2] == 0xFF && response[3] == featureIndex) && response[2] == featureIndex && response[3] == address;
+        }
+    }
+}
