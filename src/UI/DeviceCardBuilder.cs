@@ -109,7 +109,7 @@ namespace DeskVolt
 
             var card = new Border();
             card.Width = 340;
-            card.Height = 196;
+            card.Height = 204;
             card.CornerRadius = new CornerRadius(16);
             card.Background = Theme.CardSurface;
             card.BorderBrush = Theme.CardBorder;
@@ -226,8 +226,8 @@ namespace DeskVolt
             var meterBox = new Border();
             meterBox.CornerRadius = new CornerRadius(12);
             meterBox.Background = Theme.CardHigh;
-            meterBox.Padding = new Thickness(14, 10, 14, 10);
-            meterBox.Margin = new Thickness(0, 11, 0, 9);
+            meterBox.Padding = new Thickness(14, 9, 14, 9);
+            meterBox.Margin = new Thickness(0, 10, 0, 8);
             meterBox.VerticalAlignment = VerticalAlignment.Stretch;
             Grid.SetRow(meterBox, 1);
 
@@ -375,6 +375,79 @@ namespace DeskVolt
             updated.Margin = new Thickness(0, 0, 8, 0);
             footer.Children.Add(updated);
 
+            var footerActions = new StackPanel();
+            footerActions.Orientation = Orientation.Horizontal;
+            footerActions.VerticalAlignment = VerticalAlignment.Center;
+
+            if (!disconnected && taskbarMode != 0 && !string.IsNullOrEmpty(reading.Id))
+            {
+                var tbBtn = new Border();
+                tbBtn.CornerRadius = new CornerRadius(7);
+                tbBtn.BorderThickness = new Thickness(1);
+                tbBtn.Padding = new Thickness(7, 2.5, 7, 2.5);
+                tbBtn.Margin = new Thickness(0, 0, 6, 0);
+                tbBtn.Cursor = Cursors.Hand;
+                tbBtn.VerticalAlignment = VerticalAlignment.Center;
+
+                var tbRow = new StackPanel();
+                tbRow.Orientation = Orientation.Horizontal;
+                tbRow.VerticalAlignment = VerticalAlignment.Center;
+
+                var tbIconHost = new Border();
+                tbIconHost.VerticalAlignment = VerticalAlignment.Center;
+                tbIconHost.Margin = new Thickness(0, 0, 4, 0);
+                tbRow.Children.Add(tbIconHost);
+
+                var tbLabel = new TextBlock();
+                tbLabel.FontSize = 11;
+                tbLabel.FontWeight = FontWeights.Medium;
+                tbLabel.VerticalAlignment = VerticalAlignment.Center;
+                tbRow.Children.Add(tbLabel);
+
+                tbBtn.Child = tbRow;
+
+                bool tbHovering = false;
+                Action<bool, bool> applyTbState = (isHidden, hovered) =>
+                {
+                    if (isHidden)
+                    {
+                        tbBtn.Background = hovered ? Theme.RowHover : Theme.CardHigh;
+                        tbBtn.BorderBrush = hovered ? Theme.PanelBorder : Theme.CardBorder;
+                        Brush fg = hovered ? Theme.Secondary : Theme.Muted;
+                        tbLabel.Text = "已隐藏";
+                        tbLabel.Foreground = fg;
+                        tbIconHost.Child = VectorIcons.EyeOff(11, fg, 2.0);
+                        tbBtn.ToolTip = "已从任务栏隐藏，点击恢复显示";
+                    }
+                    else
+                    {
+                        tbBtn.Background = hovered
+                            ? Theme.WithAlpha(Theme.AccentColor, ThemeManager.IsDark ? (byte)54 : (byte)36)
+                            : Theme.Pill;
+                        tbBtn.BorderBrush = Theme.WithAlpha(Theme.AccentColor, ThemeManager.IsDark ? (byte)112 : (byte)86);
+                        tbLabel.Text = "任务栏";
+                        tbLabel.Foreground = Theme.PillForeground;
+                        tbIconHost.Child = VectorIcons.TaskbarDock(11, Theme.PillForeground, 2.0);
+                        tbBtn.ToolTip = "当前在任务栏显示，点击隐藏";
+                    }
+                };
+
+                applyTbState(TaskbarVisibility.IsHidden(reading.Id), false);
+                tbBtn.MouseEnter += (s, e) => { tbHovering = true; applyTbState(TaskbarVisibility.IsHidden(reading.Id), true); };
+                tbBtn.MouseLeave += (s, e) => { tbHovering = false; applyTbState(TaskbarVisibility.IsHidden(reading.Id), false); };
+                tbBtn.MouseLeftButtonUp += (s, e) =>
+                {
+                    e.Handled = true;
+                    bool nextHidden = !TaskbarVisibility.IsHidden(reading.Id);
+                    TaskbarVisibility.SetHidden(reading.Id, nextHidden, !demoMode);
+                    applyTbState(nextHidden, tbHovering);
+                    if (taskbarWidget != null) taskbarWidget.Update(lastConnectedReadings);
+                    ShowToast(nextHidden ? "已从任务栏隐藏：" + reading.Name : "已在任务栏显示：" + reading.Name);
+                };
+
+                footerActions.Children.Add(tbBtn);
+            }
+
             var chargeBtn = new Border();
             chargeBtn.CornerRadius = new CornerRadius(8);
             chargeBtn.Background = Brushes.Transparent;
@@ -415,8 +488,9 @@ namespace DeskVolt
                 FluentMotion.AnimateDecelerate(chevronSlide, TranslateTransform.XProperty, null, 0.0, 160, 0);
             };
             chargeBtn.MouseLeftButtonUp += (s, e) => { e.Handled = true; ShowChargeRecords(reading); };
-            Grid.SetColumn(chargeBtn, 1);
-            footer.Children.Add(chargeBtn);
+            footerActions.Children.Add(chargeBtn);
+            Grid.SetColumn(footerActions, 1);
+            footer.Children.Add(footerActions);
             root.Children.Add(footer);
 
             card.Child = root;

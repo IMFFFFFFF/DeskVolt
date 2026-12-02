@@ -473,6 +473,7 @@ namespace DeskVolt
         private const double WidgetHeight = 26;
         private int mode;
         private int position;
+        private bool allDevicesHidden;
         private bool contentDirty = true;
         private string lastContentSignature;
         private double contentWidth;
@@ -652,10 +653,9 @@ namespace DeskVolt
 
         public void Update(List<DeviceReading> newReadings)
         {
-            readings = newReadings == null ? new List<DeviceReading>() : newReadings
-                .Where(r => r != null && !r.Disconnected &&
-                    !(r.Kind == DeviceKind.Headset && (r.Asleep || r.BatteryUnavailable)))
-                .ToList();
+            bool hasCandidates = TaskbarVisibility.HasOnlineCandidates(newReadings);
+            readings = TaskbarVisibility.Filter(newReadings);
+            allDevicesHidden = hasCandidates && readings.Count == 0;
             MarkDirtyIfChanged();
             if (mode != 0) Refresh();
         }
@@ -721,7 +721,7 @@ namespace DeskVolt
             }
             if (readings.Count == 0)
             {
-                HandleHidden("未发现设备", forceHide);
+                HandleHidden(allDevicesHidden ? "已隐藏全部设备" : "未发现设备", forceHide);
                 return;
             }
 

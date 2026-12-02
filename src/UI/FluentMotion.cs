@@ -167,6 +167,8 @@ namespace DeskVolt
         private static readonly Geometry CloseGeo = Parse("M 6.5,6.5 L 17.5,17.5 M 17.5,6.5 L 6.5,17.5");
         private static readonly Geometry ShieldAlertGeo = Parse("M 12,3 L 19.5,6 V 11.5 C 19.5,16.2 16.3,19.8 12,21.2 C 7.7,19.8 4.5,16.2 4.5,11.5 V 6 Z M 12,8.5 V 13 M 12,16.2 H 12.06");
         private static readonly Geometry PlugGeo = Parse("M 6,8 A 2,2 0 0 1 8,6 H 16 A 2,2 0 0 1 18,8 V 16 A 2,2 0 0 1 16,18 H 8 A 2,2 0 0 1 6,16 Z M 10,12 H 14");
+        private static readonly Geometry TaskbarDockGeo = Parse("M 3,6 A 2,2 0 0 1 5,4 H 19 A 2,2 0 0 1 21,6 V 18 A 2,2 0 0 1 19,20 H 5 A 2,2 0 0 1 3,18 Z M 3,15 H 21");
+        private static readonly Geometry EyeOffGeo = Parse("M 3,3 L 21,21 M 10.6,10.6 A 2.5,2.5 0 0 0 13.4,13.4 M 9.9,5.2 A 10.2,10.2 0 0 1 12,5 C 17,5 20.5,9.3 21.5,12 C 21,13.3 20,14.9 18.6,16.1 M 6.4,6.4 C 4.5,7.8 3.2,9.8 2.5,12 C 3.5,14.7 7,19 12,19 C 13.8,19 15.4,18.4 16.8,17.5");
 
         private static Geometry Parse(string data)
         {
@@ -206,6 +208,8 @@ namespace DeskVolt
         public static UIElement Close(double size, Brush stroke, double thickness) { return StrokeIcon(CloseGeo, size, stroke, thickness); }
         public static UIElement ShieldAlert(double size, Brush stroke, double thickness) { return StrokeIcon(ShieldAlertGeo, size, stroke, thickness); }
         public static UIElement InterfaceNode(double size, Brush stroke, double thickness) { return StrokeIcon(PlugGeo, size, stroke, thickness); }
+        public static UIElement TaskbarDock(double size, Brush stroke, double thickness) { return StrokeIcon(TaskbarDockGeo, size, stroke, thickness); }
+        public static UIElement EyeOff(double size, Brush stroke, double thickness) { return StrokeIcon(EyeOffGeo, size, stroke, thickness); }
 
         public static Path StrokePath(Geometry geo, Brush stroke, double thickness)
         {

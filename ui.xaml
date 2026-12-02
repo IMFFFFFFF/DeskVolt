@@ -1040,7 +1040,8 @@
 
             <!-- Device Cards Scroll Grid -->
             <ScrollViewer x:Name="CardScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+                          HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0"
+                          FocusVisualStyle="{x:Null}" Focusable="False">
               <WrapPanel x:Name="CardPanel" Margin="0,2,0,12"/>
             </ScrollViewer>
 
@@ -1163,7 +1164,8 @@
               </Border>
 
               <!-- Table Body -->
-              <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                            FocusVisualStyle="{x:Null}" Focusable="False">
                 <StackPanel x:Name="InventoryPanel" Margin="10,4,10,8"/>
               </ScrollViewer>
 
@@ -1183,7 +1185,8 @@
 
           <!-- VIEW 2: Settings (Minimal Win11 Fluent Grouped Cards) -->
           <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+                        HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0"
+                        FocusVisualStyle="{x:Null}" Focusable="False">
             <StackPanel Margin="0,0,0,18">
 
               <!-- Card 1: Appearance -->

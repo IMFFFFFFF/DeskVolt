@@ -10,6 +10,11 @@ namespace DeskVolt
     /// </summary>
     public static class DevicePriority
     {
+        public static bool IsLive(DeviceReading reading)
+        {
+            return reading != null && !reading.Disconnected && !reading.Asleep && !reading.BatteryUnavailable && !reading.FromCache;
+        }
+
         public static List<DeviceReading> Sort(IEnumerable<DeviceReading> readings)
         {
             if (readings == null) return new List<DeviceReading>();
@@ -28,14 +33,19 @@ namespace DeskVolt
                 .ToList();
             if (withLevel.Count == 0) return null;
 
-            List<DeviceReading> discharging = withLevel.Where(r => !r.Charging).ToList();
-            IEnumerable<DeviceReading> pool = discharging.Count > 0 ? discharging : withLevel;
+            List<DeviceReading> live = withLevel.Where(IsLive).ToList();
+            List<DeviceReading> scope = live.Count > 0 ? live : withLevel;
+
+            List<DeviceReading> discharging = scope.Where(r => !r.Charging).ToList();
+            IEnumerable<DeviceReading> pool = discharging.Count > 0 ? discharging : scope;
             return pool.OrderBy(r => r.Percent.Value).FirstOrDefault();
         }
 
         private static int Rank(DeviceReading reading)
         {
-            if (!reading.Percent.HasValue) return 3;
+            if (!reading.Percent.HasValue) return 4;
+            bool live = IsLive(reading);
+            if (!live) return 3;
             if (reading.Charging) return 2;
             return 0;
         }

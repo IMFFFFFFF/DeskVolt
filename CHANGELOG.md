@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.3 (2026-12-02)
+- Added per-device **Taskbar visibility toggle** (`任务栏` / `已隐藏`) with pure-vector icons directly on each online dashboard device card (shown only when the taskbar strip is enabled, persisted under `HKCU\Software\DeskVolt\TaskbarHidden`). Users with multiple mice, headsets, or keyboards can now freely choose which devices appear on the taskbar.
+- Improved **online device counting & focus priority**: `台在线` now counts only live responsive devices (displaying sleeping/unresponsive receivers separately as `待机`), and `DevicePriority` prioritizes live devices over stale cached readings so standby headsets never steal focus from active mice.
+- Polished dashboard card layout (`204px` height, comfortable meter padding) to prevent sub-line text clipping on cached readings, and removed default WPF dashed focus rings on scroll containers.
+- Added 8 unit tests covering per-device taskbar visibility filtering and live-vs-standby priority (`142 / 142` self-tests).
+
 ## v1.0.2 (2026-11-27)
 - Added a **Taskbar Position** setting (`Auto` / `Left` / `Right`) with animated segmented control and registry persistence (`TaskbarPosition`). Windows 11 centered taskbar users can now choose bottom-right docking next to the system tray (avoiding left-side widgets), while left-aligned and Windows 10 taskbars safely fall back to bottom-right without covering the Start button.
 - Replaced hardcoded single-device taskbar name aliasing with a **generic English shortener** for long peripheral names (strips trailing `2.4`/`Wireless`/`RGB` and common brand prefixes only when exceeding taskbar chip width, e.g., `Razer BlackShark V2 Pro 2.4` → `BlackShark V2 Pro`).

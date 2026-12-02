@@ -491,4 +491,102 @@ namespace DeskVolt
             return "USB 有线";
         }
     }
+
+    public static class TaskbarVisibility
+    {
+        private static readonly object Gate = new object();
+        private static HashSet<string> hiddenCache;
+
+        private static void EnsureLoaded()
+        {
+            if (hiddenCache != null) return;
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(Program.RegistryRoot + @"\TaskbarHidden"))
+                {
+                    if (key != null)
+                    {
+                        foreach (string valueName in key.GetValueNames())
+                        {
+                            object raw = key.GetValue(valueName);
+                            int flag = raw is int ? (int)raw : 1;
+                            if (!string.IsNullOrEmpty(valueName) && flag != 0)
+                                set.Add(valueName.Trim());
+                        }
+                    }
+                }
+            }
+            catch { }
+            hiddenCache = set;
+        }
+
+        public static bool IsHidden(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            lock (Gate)
+            {
+                EnsureLoaded();
+                return hiddenCache.Contains(id.Trim());
+            }
+        }
+
+        public static void SetHidden(string id, bool hidden, bool persist)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            string keyName = id.Trim();
+            if (keyName.Length == 0) return;
+
+            if (persist)
+            {
+                try
+                {
+                    using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Program.RegistryRoot + @"\TaskbarHidden"))
+                    {
+                        if (key != null)
+                        {
+                            if (hidden) key.SetValue(keyName, 1, RegistryValueKind.DWord);
+                            else key.DeleteValue(keyName, false);
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            lock (Gate)
+            {
+                EnsureLoaded();
+                if (hidden) hiddenCache.Add(keyName);
+                else hiddenCache.Remove(keyName);
+            }
+        }
+
+        public static bool IsTaskbarCandidate(DeviceReading reading)
+        {
+            return reading != null && !reading.Disconnected &&
+                !(reading.Kind == DeviceKind.Headset && (reading.Asleep || reading.BatteryUnavailable));
+        }
+
+        public static bool HasOnlineCandidates(IEnumerable<DeviceReading> readings)
+        {
+            if (readings == null) return false;
+            foreach (DeviceReading r in readings)
+            {
+                if (IsTaskbarCandidate(r)) return true;
+            }
+            return false;
+        }
+
+        public static List<DeviceReading> Filter(IEnumerable<DeviceReading> readings)
+        {
+            var list = new List<DeviceReading>();
+            if (readings == null) return list;
+            foreach (DeviceReading r in readings)
+            {
+                if (IsTaskbarCandidate(r) && !IsHidden(r.Id))
+                    list.Add(r);
+            }
+            return list;
+        }
+    }
 }

@@ -128,6 +128,15 @@ namespace DeskVolt
                 };
                 check("priority falls back when all charging", DevicePriority.Primary(allCharging).Name == "b");
 
+                var liveMouse = new DeviceReading { Name = "live mouse", Percent = 55 };
+                var cachedHeadset = new DeviceReading { Name = "cached headset", Percent = 51, BatteryUnavailable = true, FromCache = true };
+                var liveVsCached = new List<DeviceReading> { cachedHeadset, liveMouse };
+                check("priority prefers live online device over lower cached standby device", DevicePriority.Primary(liveVsCached).Name == "live mouse");
+                check("priority sort places cached standby after live charging",
+                    DevicePriority.Sort(new List<DeviceReading> { cachedHeadset, chargingLow, liveMouse })[2].Name == "cached headset");
+                check("priority falls back to cached device when all standby",
+                    DevicePriority.Primary(new List<DeviceReading> { cachedHeadset }).Name == "cached headset");
+
                 byte[] lamzu = new byte[9];
                 lamzu[1] = 0xA1; lamzu[6] = 0x83; lamzu[7] = 1; lamzu[8] = 87;
                 bool lamzuCharging;
@@ -613,6 +622,46 @@ namespace DeskVolt
             check("taskbar short name trims Wireless while preserving short brand", TaskbarWidgetController.ShortTaskbarName("HyperX Cloud Alpha Wireless") == "HyperX Cloud Alpha");
             check("taskbar short name trims trailing RGB Wireless for Corsair", TaskbarWidgetController.ShortTaskbarName("Corsair Virtuoso RGB Wireless") == "Corsair Virtuoso");
             check("taskbar short name trims brand prefix for long Razer mouse", TaskbarWidgetController.ShortTaskbarName("Razer DeathAdder V3 Pro") == "DeathAdder V3 Pro");
+
+            // Per-device taskbar visibility filtering (mice, headsets, keyboards)
+            var tbMouseMain = new DeviceReading { Id = "selftest:mouse-main", Name = "ATK X1 V2", Kind = DeviceKind.Mouse, Percent = 76 };
+            var tbMouseSpare = new DeviceReading { Id = "selftest:mouse-spare", Name = "Razer Viper V3 Pro", Kind = DeviceKind.Mouse, Percent = 52 };
+            var tbHeadset = new DeviceReading { Id = "selftest:headset", Name = "Razer BlackShark V2 Pro 2.4", Kind = DeviceKind.Headset, Percent = 34 };
+            var tbKeyboard = new DeviceReading { Id = "selftest:keyboard", Name = "ASUS ROG Falchion", Kind = DeviceKind.Keyboard, Percent = 85 };
+            var tbAll = new List<DeviceReading> { tbMouseMain, tbMouseSpare, tbHeadset, tbKeyboard };
+
+            try
+            {
+                check("taskbar visibility shows all online devices by default",
+                    TaskbarVisibility.Filter(tbAll).Count == 4 && TaskbarVisibility.HasOnlineCandidates(tbAll));
+
+                TaskbarVisibility.SetHidden(tbMouseSpare.Id, true, false);
+                List<DeviceReading> filtered1 = TaskbarVisibility.Filter(tbAll);
+                check("hiding spare mouse keeps main mouse, headset, and keyboard",
+                    filtered1.Count == 3 && !filtered1.Any(r => r.Id == tbMouseSpare.Id) && filtered1.Any(r => r.Id == tbMouseMain.Id));
+
+                TaskbarVisibility.SetHidden(tbHeadset.Id, true, false);
+                TaskbarVisibility.SetHidden(tbKeyboard.Id, true, false);
+                List<DeviceReading> filtered2 = TaskbarVisibility.Filter(tbAll);
+                check("headset and keyboard can also be hidden independently",
+                    filtered2.Count == 1 && filtered2[0].Id == tbMouseMain.Id);
+
+                TaskbarVisibility.SetHidden(tbMouseMain.Id, true, false);
+                check("hiding all online devices empties taskbar while preserving candidate detection",
+                    TaskbarVisibility.Filter(tbAll).Count == 0 && TaskbarVisibility.HasOnlineCandidates(tbAll));
+
+                TaskbarVisibility.SetHidden(tbMouseMain.Id, false, false);
+                TaskbarVisibility.SetHidden(tbHeadset.Id, false, false);
+                check("unhiding devices restores them to taskbar list",
+                    TaskbarVisibility.Filter(tbAll).Count == 2);
+            }
+            finally
+            {
+                TaskbarVisibility.SetHidden(tbMouseMain.Id, false, false);
+                TaskbarVisibility.SetHidden(tbMouseSpare.Id, false, false);
+                TaskbarVisibility.SetHidden(tbHeadset.Id, false, false);
+                TaskbarVisibility.SetHidden(tbKeyboard.Id, false, false);
+            }
         }
     }
 }

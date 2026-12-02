@@ -1130,6 +1130,7 @@ namespace DeskVolt
             taskbarWidget.Update(lastConnectedReadings);
             taskbarWidget.SetMode(mode);
             RefreshSettingsState(false);
+            RenderCards(lastReadings);
             ShowToast(mode == 0 ? "任务栏电量条已关闭" : "任务栏电量条已开启");
         }
 
@@ -1401,15 +1402,23 @@ namespace DeskVolt
                 return;
             }
 
-            summaryValue.Text = connectedCount.ToString(CultureInfo.InvariantCulture);
-            summaryText.Text = historyCount > 0 ? "台在线 · " + historyCount + " 历史" : "台在线";
+            int activeCount = lastConnectedReadings.Count(r => DevicePriority.IsLive(r));
+            int standbyCount = connectedCount - activeCount;
+            summaryValue.Text = activeCount.ToString(CultureInfo.InvariantCulture);
+            var summaryParts = new List<string>();
+            summaryParts.Add("台在线");
+            if (standbyCount > 0) summaryParts.Add(standbyCount + " 待机");
+            if (historyCount > 0) summaryParts.Add(historyCount + " 历史");
+            summaryText.Text = string.Join(" · ", summaryParts.ToArray());
+
+            int liveWithLevel = lastConnectedReadings.Count(r => DevicePriority.IsLive(r) && r.Percent.HasValue);
             int withLevel = lastConnectedReadings.Count(r => r.Percent.HasValue);
             int asleepCount = lastConnectedReadings.Count(r => r.Asleep);
 
-            if (withLevel >= 1)
+            if (liveWithLevel >= 1)
             {
                 DeviceReading lowest = DevicePriority.Primary(lastConnectedReadings)
-                    ?? lastConnectedReadings.Where(r => r.Percent.HasValue).OrderBy(r => r.Percent.Value).First();
+                    ?? lastConnectedReadings.Where(r => DevicePriority.IsLive(r) && r.Percent.HasValue).OrderBy(r => r.Percent.Value).First();
                 int level = lowest.Percent.Value;
                 lastFocusPercent = level;
                 Brush levelBrush = level <= 15 ? Theme.Danger : level <= 35 ? Theme.Warn : Theme.Success;
@@ -1440,6 +1449,25 @@ namespace DeskVolt
                         heroStatusBadgeText.Text = "状态良好";
                         heroStatusBadgeText.Foreground = Theme.SuccessFg;
                     }
+                }
+            }
+            else if (withLevel >= 1)
+            {
+                DeviceReading cached = DevicePriority.Primary(lastConnectedReadings)
+                    ?? lastConnectedReadings.Where(r => r.Percent.HasValue).OrderBy(r => r.Percent.Value).First();
+                int level = cached.Percent.Value;
+                lastFocusPercent = level;
+                summaryFocusValue.Text = level + "%";
+                summaryFocusValue.Foreground = Theme.Muted;
+                summaryDetail.Text = cached.Name + " · 上次读数";
+                summaryDot.Fill = Theme.Muted;
+                if (summaryFocusBarFill != null) summaryFocusBarFill.Background = Theme.Muted;
+                UpdateFocusMiniBar(true);
+                if (heroStatusBadge != null && heroStatusBadgeText != null)
+                {
+                    heroStatusBadge.Background = Theme.CardHigh;
+                    heroStatusBadgeText.Text = asleepCount == connectedCount ? "休眠中" : "待机中";
+                    heroStatusBadgeText.Foreground = Theme.Secondary;
                 }
             }
             else if (asleepCount == connectedCount)
