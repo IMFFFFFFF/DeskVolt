@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.4 (2026-12-04)
+- Added **Ring style** (`圆环`) for the taskbar battery strip alongside the classic **Name** (`名称`) style: renders a compact 20 DIP pure-vector progress ring around per-category device icons (mouse, headset, keyboard, controller, speaker, generic) with bold percentage readouts, plus a lightweight charging bolt indicator across both styles.
+- Upgraded the taskbar backdrop toggle into a 3-way **Background selector** (`高对比` High Contrast / `跟随主题` Follow Theme / `透明` Transparent), seamlessly migrating legacy `TaskbarHighContrast` settings. Transparent mode blends directly into the Windows taskbar and automatically adapts icons, dividers, and bright status colors for light taskbars via cached, event-driven `SystemUsesLightTheme` detection.
+- Preserved lightweight single-file footprint (~435 KB EXE) and ~2.5 MB tray memory discipline using frozen brushes and `StreamGeometry` with zero extra timers or bitmap caches.
+- Added 9 unit tests covering ring arc geometry edge cases (`0% / 30% / 80% / 100%`), light-surface color contrast adaptation, and legacy background setting migration (`151 / 151` self-tests).
+
 ## v1.0.3 (2026-12-02)
 - Added per-device **Taskbar visibility toggle** (`任务栏` / `已隐藏`) with pure-vector icons directly on each online dashboard device card (shown only when the taskbar strip is enabled, persisted under `HKCU\Software\DeskVolt\TaskbarHidden`). Users with multiple mice, headsets, or keyboards can now freely choose which devices appear on the taskbar.
 - Improved **online device counting & focus priority**: `台在线` now counts only live responsive devices (displaying sleeping/unresponsive receivers separately as `待机`), and `DevicePriority` prioritizes live devices over stale cached readings so standby headsets never steal focus from active mice.

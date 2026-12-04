@@ -1365,9 +1365,50 @@
                   <Border Height="1" Background="{DynamicResource RowBorderBrush}" Margin="0,12,0,12"/>
 
                   <Grid>
-                    <TextBlock Text="高对比度胶囊" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                    <ToggleButton x:Name="TaskbarContrastSwitch" Style="{StaticResource FluentSwitch}"
-                                  AutomationProperties.Name="高对比度胶囊" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="显示样式" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Background="{DynamicResource SegmentTrackBrush}" CornerRadius="10" Padding="3">
+                      <Grid>
+                        <Border x:Name="TaskbarStyleSegThumb" Background="{DynamicResource SegmentThumbBrush}"
+                                CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                Width="52" IsHitTestVisible="False">
+                          <Border.RenderTransform>
+                            <TranslateTransform x:Name="TaskbarStyleSegSlide" X="0"/>
+                          </Border.RenderTransform>
+                        </Border>
+                        <StackPanel Orientation="Horizontal">
+                          <Button x:Name="TaskbarStyleNameOption" Style="{StaticResource SegmentOptionButton}" Content="名称"/>
+                          <Button x:Name="TaskbarStyleRingOption" Style="{StaticResource SegmentOptionButton}" Content="圆环"/>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </Grid>
+
+                  <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="背景底板" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Background="{DynamicResource SegmentTrackBrush}" CornerRadius="10" Padding="3">
+                      <Grid>
+                        <Border x:Name="TaskbarBgSegThumb" Background="{DynamicResource SegmentThumbBrush}"
+                                CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                Width="64" IsHitTestVisible="False">
+                          <Border.RenderTransform>
+                            <TranslateTransform x:Name="TaskbarBgSegSlide" X="0"/>
+                          </Border.RenderTransform>
+                        </Border>
+                        <StackPanel Orientation="Horizontal">
+                          <Button x:Name="TaskbarBgHcOption" Style="{StaticResource SegmentOptionButton}" Content="高对比"/>
+                          <Button x:Name="TaskbarBgThemeOption" Style="{StaticResource SegmentOptionButton}" Content="跟随主题"/>
+                          <Button x:Name="TaskbarBgTransparentOption" Style="{StaticResource SegmentOptionButton}" Content="透明"/>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
                   </Grid>
 
                   <Grid Margin="0,12,0,0">

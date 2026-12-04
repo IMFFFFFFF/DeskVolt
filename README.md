@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/IMFFFFFFF/DeskVolt/releases/latest"><img src="https://img.shields.io/github/v/release/IMFFFFFFF/DeskVolt?style=flat-square&color=1677FF&label=Release" alt="Latest Release"/></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square" alt="Windows 10/11"/>
   <img src="https://img.shields.io/badge/.NET%20Framework-4.8%20(Built--in)-512BD4?style=flat-square" alt=".NET Framework 4.8"/>
   <img src="https://img.shields.io/badge/Network-Zero%20Telemetry-1F7A48?style=flat-square" alt="Zero Network"/>
@@ -20,7 +21,7 @@
 
 ## 界面预览
 
-### 完整桌面任务栏实景（Win11 左下角 · Win10 右下角 · 支持自动 / 左侧 / 右侧自选）
+### 完整桌面任务栏实景（Win11 / Win10 全适配 · 名称 / 圆环双样式 · 支持透明融入与左右停靠）
 
 ![DeskVolt 桌面任务栏实景](assets/desktop-preview.png)
 
@@ -36,7 +37,7 @@
 
 很多无线鼠标、耳机、键盘和手柄需要各自安装臃肿的厂商驱动套件（动辄数百 MB 内存 + 后台常驻服务 + 账号登录），只为了看一眼剩余电量。
 
-**DeskVolt** 用一个约 426 KB 的单文件 `.exe` 解决这件事：
+**DeskVolt** 用一个约 435 KB 的单文件 `.exe` 解决这件事：
 
 - **跨品牌通用读取**：内置「通用蓝牙 / BLE GATT + 标准 HID + XInput 手柄 + 9 大外设品牌 2.4G 私有协议」双层探测引擎，不绑定单一品牌。
 - **极致轻巧低占用**：纯软件渲染（`RenderMode.SoftwareOnly`）、纯 Win32 托盘与颜色选择器（彻底脱离 WinForms）、事件驱动主题监听、隐藏到托盘清空视觉树并裁剪工作集，**后台常驻仅约 2.5 MB 物理内存**。
@@ -47,7 +48,11 @@
   - 现代 Windows 11 Fluent 风格界面与 WinUI 3 动效曲线，支持 4 套强调色（曜石蓝 / 琥珀橙 / 薄荷绿 / 樱花粉）× 跟随系统 / 深色 / 浅色，同步 DWM 标题栏与圆角配色；
   - 可折叠侧栏、纯矢量图标与去冗余极简布局；
   - 动态系统托盘电池图标 + 圆角悬停电量与续航卡片 + 主题右键快捷菜单；
-  - 实验性任务栏电量条（高度与任务栏图标齐平：支持 **自动 / 左侧 / 右侧** 自由选择显示位置，并在仪表盘设备卡片上按单台鼠标 / 耳机 / 键盘独立切换任务栏显隐；内置长设备名通用英文精简、高对比度与三色低电量预警）；
+  - **任务栏电量条**（高度与任务栏图标 1:1 齐平）：
+    - 支持 **名称 / 圆环** 双样式：圆环模式在纯矢量进度环内嵌入鼠标、耳机、键盘、手柄等外设图标并显示粗体百分比，两种样式均支持充电闪电标识；
+    - 支持 **高对比 / 跟随主题 / 透明无底** 三种背景底板：透明模式直接融入任务栏，并自动感知 Windows 任务栏深浅色自适应高可读配色；
+    - 支持 **自动 / 左侧 / 右侧** 自由停靠、仪表盘按单台设备独立切换显隐，以及长设备名通用精简；
+  - 实时在线与待机设备区分计数，优先关注未充电的低电量活跃设备，避免关机/待机缓存抢占主焦点；
   - ATK / VXE / VGN 共享接收器 CID/MID 具体型号自动识别与休眠型号保持；
   - 充电用时记录、自定义设备改名、历史断联设备保留与单卡删除；
   - 「设备清单」支持按名称/VID:PID 即时筛选，一键复制诊断信息用于适配新设备。
@@ -83,7 +88,7 @@
 
 ## 快速使用与命令行参数
 
-下载 `DeskVolt.exe` 双击直接运行（Windows 10/11 均自带 .NET Framework 4.8，无需额外安装任何运行时）。
+前往 [Releases 最新版本](https://github.com/IMFFFFFFF/DeskVolt/releases/latest) 下载 `DeskVolt.exe` 双击直接运行（Windows 10/11 均自带 .NET Framework 4.8，无需额外安装任何运行时）。
 
 支持的命令行参数：
 - `--demo`：启动演示模式（内置跨品牌示例设备，不读写本机配置/缓存）

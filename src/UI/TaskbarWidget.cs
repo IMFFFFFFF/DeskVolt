@@ -52,6 +52,25 @@ namespace DeskVolt
         internal const int PositionAuto = 0;
         internal const int PositionLeft = 1;
         internal const int PositionRight = 2;
+        internal const int StyleName = 0;
+        internal const int StyleRing = 1;
+        internal const int BackgroundHighContrast = 0;
+        internal const int BackgroundTheme = 1;
+        internal const int BackgroundTransparent = 2;
+
+        internal static int ResolveBackgroundSetting(object backgroundValue, object legacyHighContrastValue)
+        {
+            if (backgroundValue is int)
+            {
+                int bg = (int)backgroundValue;
+                if (bg >= BackgroundHighContrast && bg <= BackgroundTransparent) return bg;
+            }
+            if (legacyHighContrastValue is int)
+            {
+                return (int)legacyHighContrastValue != 0 ? BackgroundHighContrast : BackgroundTheme;
+            }
+            return BackgroundHighContrast;
+        }
 
         internal static TaskbarPlacement Plan(TaskbarSnapshot snapshot, int widgetWidthPx)
         {
@@ -286,10 +305,37 @@ namespace DeskVolt
 
         private static bool centeredLoaded;
         private static bool cachedCentered = true;
+        private static bool taskbarLightLoaded;
+        private static bool cachedTaskbarLight;
 
         public static void InvalidateSettingsCache()
         {
             centeredLoaded = false;
+            taskbarLightLoaded = false;
+        }
+
+        public static bool IsSystemTaskbarLight()
+        {
+            if (taskbarLightLoaded) return cachedTaskbarLight;
+            bool light = false;
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    if (key != null)
+                    {
+                        object value = key.GetValue("SystemUsesLightTheme");
+                        if (value is int) light = (int)value != 0;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            cachedTaskbarLight = light;
+            taskbarLightLoaded = true;
+            return light;
         }
 
         private static bool IsWindows11OrLater()
@@ -442,10 +488,20 @@ namespace DeskVolt
         private static readonly SolidColorBrush HcBorder = FrozenBrush(0x2B, 0x36, 0x40);
         private static readonly SolidColorBrush HcDivider = FrozenBrush(0x33, 0x3E, 0x49);
         private static readonly SolidColorBrush HcNameForeground = FrozenBrush(0xE8, 0xED, 0xF2);
+        private static readonly SolidColorBrush DarkRingTrack = FrozenBrush(0x45, 0x52, 0x61);
+        private static readonly SolidColorBrush LightRingTrack = FrozenBrush(0xC7, 0xCF, 0xDA);
+        private static readonly SolidColorBrush LightForeground = FrozenBrush(0x1F, 0x29, 0x37);
+        private static readonly SolidColorBrush DarkTransparentDivider = FrozenBrush(0x4A, 0xFF, 0xFF, 0xFF);
+        private static readonly SolidColorBrush LightTransparentDivider = FrozenBrush(0x3D, 0x0F, 0x17, 0x2A);
 
         private static SolidColorBrush FrozenBrush(byte r, byte g, byte b)
         {
-            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            return FrozenBrush(0xFF, r, g, b);
+        }
+
+        private static SolidColorBrush FrozenBrush(byte a, byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
             brush.Freeze();
             return brush;
         }
@@ -473,13 +529,14 @@ namespace DeskVolt
         private const double WidgetHeight = 26;
         private int mode;
         private int position;
+        private int style;
+        private int background;
         private bool allDevicesHidden;
         private bool contentDirty = true;
         private string lastContentSignature;
         private double contentWidth;
         private bool disposed;
         private string lastStatus;
-        private bool highContrast = true;
         private Color normalColor = Color.FromRgb(0x4A, 0xDE, 0x80);
         private Color warnColor = Color.FromRgb(0xFB, 0xBF, 0x24);
         private Color dangerColor = Color.FromRgb(0xF8, 0x71, 0x71);
@@ -575,7 +632,9 @@ namespace DeskVolt
         private string BuildContentSignature(List<DeviceReading> data)
         {
             var sb = new System.Text.StringBuilder();
-            sb.Append(highContrast ? '1' : '0').Append('|')
+            sb.Append(style).Append('|')
+              .Append(background).Append('|')
+              .Append(IsLightSurface() ? '1' : '0').Append('|')
               .Append(ThemeManager.IsDark ? '1' : '0').Append('|')
               .Append((int)ThemeManager.Accent).Append('|')
               .Append(normalColor.ToString()).Append('|')
@@ -588,9 +647,11 @@ namespace DeskVolt
                 for (int i = 0; i < ordered.Count; i++)
                 {
                     DeviceReading r = ordered[i];
-                    sb.Append(';').Append(ShortTaskbarName(r.Name ?? ""))
+                    sb.Append(';').Append((int)r.Kind).Append(':')
+                      .Append(ShortTaskbarName(r.Name ?? ""))
                       .Append('=').Append(r.Percent.HasValue ? r.Percent.Value.ToString() : "n")
-                      .Append(r.FromCache ? "~" : "");
+                      .Append(r.FromCache ? "~" : "")
+                      .Append(r.Charging ? "+" : "");
                 }
             }
             return sb.ToString();
@@ -634,11 +695,31 @@ namespace DeskVolt
             if (mode != 0) Refresh();
         }
 
-        public void SetHighContrast(bool enabled)
+        public void SetStyle(int value)
         {
-            highContrast = enabled;
+            int clamped = (value == TaskbarLayout.StyleRing)
+                ? TaskbarLayout.StyleRing
+                : TaskbarLayout.StyleName;
+            if (style == clamped) return;
+            style = clamped;
             MarkDirtyIfChanged();
             if (mode != 0) Refresh();
+        }
+
+        public void SetBackground(int value)
+        {
+            int clamped = (value >= TaskbarLayout.BackgroundHighContrast && value <= TaskbarLayout.BackgroundTransparent)
+                ? value
+                : TaskbarLayout.BackgroundHighContrast;
+            if (background == clamped) return;
+            background = clamped;
+            MarkDirtyIfChanged();
+            if (mode != 0) Refresh();
+        }
+
+        public void SetHighContrast(bool enabled)
+        {
+            SetBackground(enabled ? TaskbarLayout.BackgroundHighContrast : TaskbarLayout.BackgroundTheme);
         }
 
         public void SetPosition(int value)
@@ -1071,13 +1152,63 @@ namespace DeskVolt
             };
         }
 
-        private Color ColorFor(DeviceReading reading)
+        private bool IsLightSurface()
+        {
+            if (background == TaskbarLayout.BackgroundHighContrast) return false;
+            if (background == TaskbarLayout.BackgroundTransparent) return TaskbarGeometry.IsSystemTaskbarLight();
+            return !ThemeManager.IsDark;
+        }
+
+        internal static Color AdaptColorForSurface(Color color, bool lightSurface)
+        {
+            if (!lightSurface) return color;
+            double lum = (0.299 * color.R + 0.587 * color.G + 0.114 * color.B) / 255.0;
+            if (lum <= 0.50) return color;
+            byte minC = Math.Min(color.R, Math.Min(color.G, color.B));
+            double r = color.R - minC * 0.45;
+            double g = color.G - minC * 0.45;
+            double b = color.B - minC * 0.45;
+            double newLum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+            double scale = newLum > 0.001 ? Math.Min(1.0, 0.44 / newLum) : 0.6;
+            return Color.FromRgb(
+                (byte)Math.Max(0, Math.Min(255, Math.Round(r * scale))),
+                (byte)Math.Max(0, Math.Min(255, Math.Round(g * scale))),
+                (byte)Math.Max(0, Math.Min(255, Math.Round(b * scale))));
+        }
+
+        internal static Geometry BuildRingArcGeometry(double size, double strokeThickness, int percent)
+        {
+            int clamped = Math.Max(0, Math.Min(100, percent));
+            if (clamped <= 0) return null;
+            double center = size / 2.0;
+            double radius = (size - strokeThickness) / 2.0;
+            if (radius <= 0) return null;
+            if (clamped >= 100)
+            {
+                var full = new EllipseGeometry(new Point(center, center), radius, radius);
+                full.Freeze();
+                return full;
+            }
+            double radians = (-90.0 + clamped * 3.6) * Math.PI / 180.0;
+            double endX = center + radius * Math.Cos(radians);
+            double endY = center + radius * Math.Sin(radians);
+            var geo = new StreamGeometry();
+            using (StreamGeometryContext ctx = geo.Open())
+            {
+                ctx.BeginFigure(new Point(center, center - radius), false, false);
+                ctx.ArcTo(new Point(endX, endY), new Size(radius, radius), 0.0, clamped > 50,
+                    SweepDirection.Clockwise, true, false);
+            }
+            geo.Freeze();
+            return geo;
+        }
+
+        private Color ColorFor(DeviceReading reading, bool lightSurface)
         {
             if (reading == null || !reading.Percent.HasValue) return Theme.MutedColor;
             int value = Math.Max(0, Math.Min(100, reading.Percent.Value));
-            if (value <= 20) return dangerColor;
-            if (value <= 40) return warnColor;
-            return normalColor;
+            Color raw = value <= 20 ? dangerColor : value <= 40 ? warnColor : normalColor;
+            return AdaptColorForSurface(raw, lightSurface);
         }
 
         private static readonly string[] TaskbarNameSuffixes = new string[]
@@ -1136,26 +1267,46 @@ namespace DeskVolt
 
         private UIElement BuildContent(List<DeviceReading> data)
         {
+            bool ringMode = style == TaskbarLayout.StyleRing;
+            bool highContrast = background == TaskbarLayout.BackgroundHighContrast;
+            bool transparent = background == TaskbarLayout.BackgroundTransparent;
+            bool lightSurface = IsLightSurface();
+            Brush primaryForeground = highContrast
+                ? (Brush)HcNameForeground
+                : transparent
+                    ? (Brush)(lightSurface ? LightForeground : HcNameForeground)
+                    : Theme.Text;
+
             var card = new Border();
             card.Height = WidgetHeight;
             card.SnapsToDevicePixels = true;
-            if (highContrast)
+            if (transparent)
+            {
+                card.Background = Brushes.Transparent;
+                card.BorderBrush = Brushes.Transparent;
+                card.BorderThickness = new Thickness(0);
+                card.CornerRadius = new CornerRadius(0);
+                card.Padding = new Thickness(4, 0, 4, 0);
+                card.Opacity = 1.0;
+            }
+            else if (highContrast)
             {
                 card.Background = HcBackground;
                 card.BorderBrush = HcBorder;
+                card.BorderThickness = new Thickness(1);
                 card.CornerRadius = new CornerRadius(6);
-                card.Padding = new Thickness(10, 0, 10, 0);
+                card.Padding = new Thickness(ringMode ? 8 : 10, 0, ringMode ? 8 : 10, 0);
                 card.Opacity = 0.99;
             }
             else
             {
                 card.Background = Theme.Panel;
                 card.BorderBrush = Theme.PanelBorder;
+                card.BorderThickness = new Thickness(1);
                 card.CornerRadius = new CornerRadius(6);
-                card.Padding = new Thickness(10, 0, 10, 0);
+                card.Padding = new Thickness(ringMode ? 8 : 10, 0, ringMode ? 8 : 10, 0);
                 card.Opacity = 0.97;
             }
-            card.BorderThickness = new Thickness(1);
             TextOptions.SetTextFormattingMode(card, TextFormattingMode.Display);
 
             var row = new StackPanel();
@@ -1171,47 +1322,58 @@ namespace DeskVolt
                     var divider = new Border();
                     divider.Width = 1;
                     divider.Height = 13;
-                    divider.Background = highContrast ? (Brush)HcDivider : Theme.PanelBorder;
-                    divider.Margin = new Thickness(10, 0, 10, 0);
-                    divider.Opacity = highContrast ? 1 : 0.7;
+                    divider.Background = highContrast
+                        ? (Brush)HcDivider
+                        : transparent
+                            ? (Brush)(lightSurface ? LightTransparentDivider : DarkTransparentDivider)
+                            : Theme.PanelBorder;
+                    divider.Margin = new Thickness(ringMode ? 9 : 10, 0, ringMode ? 9 : 10, 0);
+                    divider.Opacity = (highContrast || transparent) ? 1 : 0.7;
                     row.Children.Add(divider);
                 }
 
                 DeviceReading reading = ordered[i];
-                Color color = ColorFor(reading);
+                Color color = ColorFor(reading, lightSurface);
                 var colorBrush = new SolidColorBrush(color);
                 colorBrush.Freeze();
                 var chip = new StackPanel();
                 chip.Orientation = Orientation.Horizontal;
                 chip.VerticalAlignment = VerticalAlignment.Center;
 
-                var dot = new Ellipse();
-                dot.Width = 8;
-                dot.Height = 8;
-                dot.Fill = colorBrush;
-                dot.VerticalAlignment = VerticalAlignment.Center;
-                dot.Margin = new Thickness(0, 0, 6, 0);
-                chip.Children.Add(dot);
+                if (ringMode)
+                {
+                    chip.Children.Add(BuildRingGlyph(reading, colorBrush, primaryForeground, lightSurface));
+                }
+                else
+                {
+                    var dot = new Ellipse();
+                    dot.Width = 8;
+                    dot.Height = 8;
+                    dot.Fill = colorBrush;
+                    dot.VerticalAlignment = VerticalAlignment.Center;
+                    dot.Margin = new Thickness(0, 0, 6, 0);
+                    chip.Children.Add(dot);
 
-                var name = new TextBlock();
-                name.Text = ShortTaskbarName(reading.Name);
-                name.FontFamily = Theme.UiFont;
-                name.FontSize = highContrast ? 15.5 : 15;
-                name.FontWeight = FontWeights.Medium;
-                name.Foreground = highContrast ? (Brush)HcNameForeground : Theme.Text;
-                name.MaxWidth = 148;
-                name.TextTrimming = TextTrimming.CharacterEllipsis;
-                name.VerticalAlignment = VerticalAlignment.Center;
-                name.Margin = new Thickness(0, 0, 0, 0.5);
-                TextOptions.SetTextFormattingMode(name, TextFormattingMode.Ideal);
-                chip.Children.Add(name);
+                    var name = new TextBlock();
+                    name.Text = ShortTaskbarName(reading.Name);
+                    name.FontFamily = Theme.UiFont;
+                    name.FontSize = highContrast ? 15.5 : 15;
+                    name.FontWeight = FontWeights.Medium;
+                    name.Foreground = primaryForeground;
+                    name.MaxWidth = 148;
+                    name.TextTrimming = TextTrimming.CharacterEllipsis;
+                    name.VerticalAlignment = VerticalAlignment.Center;
+                    name.Margin = new Thickness(0, 0, 0, 0.5);
+                    TextOptions.SetTextFormattingMode(name, TextFormattingMode.Ideal);
+                    chip.Children.Add(name);
+                }
 
                 var value = new TextBlock();
                 value.Text = reading.Percent.HasValue
                     ? (reading.FromCache ? "~" : "") + reading.Percent.Value + "%"
                     : "—";
                 value.FontFamily = Theme.NumberFont;
-                value.FontSize = highContrast ? 17 : 16.5;
+                value.FontSize = ringMode ? 15.5 : (highContrast ? 17 : 16.5);
                 value.FontWeight = FontWeights.Bold;
                 value.Foreground = reading.Percent.HasValue ? (Brush)colorBrush : Theme.Muted;
                 value.Margin = new Thickness(6, 0, 0, 0.5);
@@ -1219,11 +1381,69 @@ namespace DeskVolt
                 TextOptions.SetTextFormattingMode(value, TextFormattingMode.Ideal);
                 chip.Children.Add(value);
 
+                if (reading.Charging)
+                {
+                    var bolt = VectorIcons.Bolt(10.5, primaryForeground) as FrameworkElement;
+                    if (bolt != null)
+                    {
+                        bolt.VerticalAlignment = VerticalAlignment.Center;
+                        bolt.Margin = new Thickness(3, 0, 0, 0.5);
+                        chip.Children.Add(bolt);
+                    }
+                }
+
                 row.Children.Add(chip);
             }
 
             card.Child = row;
             return card;
+        }
+
+        private static UIElement BuildRingGlyph(DeviceReading reading, Brush arcBrush, Brush iconBrush, bool lightSurface)
+        {
+            const double ringSize = 20.0;
+            const double ringStroke = 2.2;
+
+            var host = new Grid();
+            host.Width = ringSize;
+            host.Height = ringSize;
+            host.VerticalAlignment = VerticalAlignment.Center;
+
+            var track = new Ellipse();
+            track.Width = ringSize;
+            track.Height = ringSize;
+            track.Stroke = lightSurface ? LightRingTrack : DarkRingTrack;
+            track.StrokeThickness = ringStroke;
+            host.Children.Add(track);
+
+            if (reading != null && reading.Percent.HasValue && reading.Percent.Value > 0)
+            {
+                Geometry arcGeo = BuildRingArcGeometry(ringSize, ringStroke, reading.Percent.Value);
+                if (arcGeo != null)
+                {
+                    var arc = new Path();
+                    arc.Width = ringSize;
+                    arc.Height = ringSize;
+                    arc.Data = arcGeo;
+                    arc.Stroke = arcBrush;
+                    arc.StrokeThickness = ringStroke;
+                    arc.StrokeStartLineCap = PenLineCap.Round;
+                    arc.StrokeEndLineCap = PenLineCap.Round;
+                    host.Children.Add(arc);
+                }
+            }
+
+            DeviceKind kind = reading != null ? reading.Kind : DeviceKind.Other;
+            double iconSize = (kind == DeviceKind.Keyboard || kind == DeviceKind.Controller) ? 10.5 : 11.5;
+            UIElement icon = VectorIcons.ForDevice(kind, iconSize, iconBrush, 1.9);
+            var iconEl = icon as FrameworkElement;
+            if (iconEl != null)
+            {
+                iconEl.HorizontalAlignment = HorizontalAlignment.Center;
+                iconEl.VerticalAlignment = VerticalAlignment.Center;
+            }
+            host.Children.Add(icon);
+            return host;
         }
 
         private void HideWindow()

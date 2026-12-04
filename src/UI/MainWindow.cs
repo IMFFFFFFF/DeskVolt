@@ -137,7 +137,15 @@ namespace DeskVolt
         private readonly Button closeTrayOption;
         private readonly Button closeExitOption;
         private readonly ToggleButton taskbarEnabledSwitch;
-        private readonly ToggleButton taskbarContrastSwitch;
+        private readonly Border taskbarStyleSegThumb;
+        private readonly TranslateTransform taskbarStyleSegSlide;
+        private readonly Button taskbarStyleNameOption;
+        private readonly Button taskbarStyleRingOption;
+        private readonly Border taskbarBgSegThumb;
+        private readonly TranslateTransform taskbarBgSegSlide;
+        private readonly Button taskbarBgHcOption;
+        private readonly Button taskbarBgThemeOption;
+        private readonly Button taskbarBgTransparentOption;
         private readonly Border taskbarPosSegThumb;
         private readonly TranslateTransform taskbarPosSegSlide;
         private readonly Button taskbarPosAutoOption;
@@ -173,7 +181,8 @@ namespace DeskVolt
         private int closeAction;
         private int taskbarMode;
         private int taskbarPosition;
-        private bool taskbarHighContrast = true;
+        private int taskbarStyle = TaskbarLayout.StyleName;
+        private int taskbarBackground = TaskbarLayout.BackgroundHighContrast;
         private Color taskbarNormalColor = Color.FromRgb(0x4A, 0xDE, 0x80);
         private Color taskbarWarnColor = Color.FromRgb(0xFB, 0xBF, 0x24);
         private Color taskbarDangerColor = Color.FromRgb(0xF8, 0x71, 0x71);
@@ -307,7 +316,15 @@ namespace DeskVolt
             closeTrayOption = Find<Button>("CloseTrayOption");
             closeExitOption = Find<Button>("CloseExitOption");
             taskbarEnabledSwitch = Find<ToggleButton>("TaskbarEnabledSwitch");
-            taskbarContrastSwitch = Find<ToggleButton>("TaskbarContrastSwitch");
+            taskbarStyleSegThumb = Find<Border>("TaskbarStyleSegThumb");
+            taskbarStyleSegSlide = Find<TranslateTransform>("TaskbarStyleSegSlide");
+            taskbarStyleNameOption = Find<Button>("TaskbarStyleNameOption");
+            taskbarStyleRingOption = Find<Button>("TaskbarStyleRingOption");
+            taskbarBgSegThumb = Find<Border>("TaskbarBgSegThumb");
+            taskbarBgSegSlide = Find<TranslateTransform>("TaskbarBgSegSlide");
+            taskbarBgHcOption = Find<Button>("TaskbarBgHcOption");
+            taskbarBgThemeOption = Find<Button>("TaskbarBgThemeOption");
+            taskbarBgTransparentOption = Find<Button>("TaskbarBgTransparentOption");
             taskbarPosSegThumb = Find<Border>("TaskbarPosSegThumb");
             taskbarPosSegSlide = Find<TranslateTransform>("TaskbarPosSegSlide");
             taskbarPosAutoOption = Find<Button>("TaskbarPosAutoOption");
@@ -400,6 +417,11 @@ namespace DeskVolt
             closeTrayOption.Click += (s, e) => SetCloseAction(1);
             closeExitOption.Click += (s, e) => SetCloseAction(2);
             taskbarEnabledSwitch.Click += (s, e) => SetTaskbarMode(taskbarEnabledSwitch.IsChecked == true ? 1 : 0);
+            taskbarStyleNameOption.Click += (s, e) => SetTaskbarStyle(TaskbarLayout.StyleName);
+            taskbarStyleRingOption.Click += (s, e) => SetTaskbarStyle(TaskbarLayout.StyleRing);
+            taskbarBgHcOption.Click += (s, e) => SetTaskbarBackground(TaskbarLayout.BackgroundHighContrast);
+            taskbarBgThemeOption.Click += (s, e) => SetTaskbarBackground(TaskbarLayout.BackgroundTheme);
+            taskbarBgTransparentOption.Click += (s, e) => SetTaskbarBackground(TaskbarLayout.BackgroundTransparent);
             taskbarPosAutoOption.Click += (s, e) => SetTaskbarPosition(TaskbarLayout.PositionAuto);
             taskbarPosLeftOption.Click += (s, e) => SetTaskbarPosition(TaskbarLayout.PositionLeft);
             taskbarPosRightOption.Click += (s, e) => SetTaskbarPosition(TaskbarLayout.PositionRight);
@@ -407,7 +429,6 @@ namespace DeskVolt
             taskbarWarnColorButton.Click += (s, e) => PickTaskbarColor(1);
             taskbarDangerColorButton.Click += (s, e) => PickTaskbarColor(2);
             taskbarColorResetButton.Click += (s, e) => ResetTaskbarColors();
-            taskbarContrastSwitch.Click += (s, e) => ToggleTaskbarContrast();
             ThemeManager.Changed += ThemeManager_Changed;
             SystemEvents.UserPreferenceChanged += OnSystemUserPreferenceChanged;
             window.KeyDown += Window_KeyDown;
@@ -962,8 +983,14 @@ namespace DeskVolt
             if (warnColor is int) taskbarWarnColor = FromArgb((int)warnColor);
             object dangerColor = ReadSetting("TaskbarDangerColor");
             if (dangerColor is int) taskbarDangerColor = FromArgb((int)dangerColor);
-            object contrast = ReadSetting("TaskbarHighContrast");
-            if (contrast is int) taskbarHighContrast = (int)contrast != 0;
+            object styleValue = ReadSetting("TaskbarStyle");
+            if (styleValue is int)
+            {
+                int st = (int)styleValue;
+                if (st == TaskbarLayout.StyleName || st == TaskbarLayout.StyleRing) taskbarStyle = st;
+            }
+            taskbarBackground = TaskbarLayout.ResolveBackgroundSetting(
+                ReadSetting("TaskbarBackground"), ReadSetting("TaskbarHighContrast"));
             object collapsed = ReadSetting("SidebarCollapsed");
             if (collapsed is int) sidebarCollapsed = (int)collapsed != 0;
         }
@@ -1001,7 +1028,9 @@ namespace DeskVolt
                         key.SetValue("TaskbarNormalColor", ToArgb(taskbarNormalColor));
                         key.SetValue("TaskbarWarnColor", ToArgb(taskbarWarnColor));
                         key.SetValue("TaskbarDangerColor", ToArgb(taskbarDangerColor));
-                        key.SetValue("TaskbarHighContrast", taskbarHighContrast ? 1 : 0);
+                        key.SetValue("TaskbarStyle", taskbarStyle);
+                        key.SetValue("TaskbarBackground", taskbarBackground);
+                        key.SetValue("TaskbarHighContrast", taskbarBackground == TaskbarLayout.BackgroundHighContrast ? 1 : 0);
                         key.SetValue("SidebarCollapsed", sidebarCollapsed ? 1 : 0);
                     }
                 }
@@ -1113,6 +1142,10 @@ namespace DeskVolt
 
             taskbarEnabledSwitch.IsChecked = taskbarMode != 0;
             if (taskbarMode == 0) taskbarStatusText.Text = "已关闭";
+            UpdateSegmentGroup(taskbarStyleSegThumb, taskbarStyleSegSlide,
+                new Button[] { taskbarStyleNameOption, taskbarStyleRingOption }, taskbarStyle, animate);
+            UpdateSegmentGroup(taskbarBgSegThumb, taskbarBgSegSlide,
+                new Button[] { taskbarBgHcOption, taskbarBgThemeOption, taskbarBgTransparentOption }, taskbarBackground, animate);
             UpdateSegmentGroup(taskbarPosSegThumb, taskbarPosSegSlide,
                 new Button[] { taskbarPosAutoOption, taskbarPosLeftOption, taskbarPosRightOption }, taskbarPosition, animate);
             settingsElevateButton.Visibility = lowIntegrity ? Visibility.Visible : Visibility.Collapsed;
@@ -1147,13 +1180,37 @@ namespace DeskVolt
                 : "任务栏显示位置：自动");
         }
 
+        private void SetTaskbarStyle(int style)
+        {
+            int next = style == TaskbarLayout.StyleRing ? TaskbarLayout.StyleRing : TaskbarLayout.StyleName;
+            taskbarStyle = next;
+            SaveSettings();
+            if (taskbarWidget != null) taskbarWidget.SetStyle(next);
+            RefreshSettingsState(true);
+            ShowToast(next == TaskbarLayout.StyleRing ? "任务栏样式：圆环" : "任务栏样式：名称");
+        }
+
+        private void SetTaskbarBackground(int bg)
+        {
+            if (bg < TaskbarLayout.BackgroundHighContrast || bg > TaskbarLayout.BackgroundTransparent)
+                bg = TaskbarLayout.BackgroundHighContrast;
+            taskbarBackground = bg;
+            SaveSettings();
+            if (taskbarWidget != null) taskbarWidget.SetBackground(bg);
+            RefreshSettingsState(true);
+            ShowToast(bg == TaskbarLayout.BackgroundTransparent ? "任务栏背景：透明无底"
+                : bg == TaskbarLayout.BackgroundTheme ? "任务栏背景：跟随主题"
+                : "任务栏背景：高对比");
+        }
+
         private void SetTaskbarStatus(string text) { if (taskbarStatusText != null) taskbarStatusText.Text = text; }
 
         private void ApplyTaskbarColors()
         {
             if (taskbarWidget != null)
             {
-                taskbarWidget.SetHighContrast(taskbarHighContrast);
+                taskbarWidget.SetStyle(taskbarStyle);
+                taskbarWidget.SetBackground(taskbarBackground);
                 taskbarWidget.SetColors(taskbarNormalColor, taskbarWarnColor, taskbarDangerColor);
             }
             RefreshTaskbarColorButtons();
@@ -1165,15 +1222,6 @@ namespace DeskVolt
             StyleColorButton(taskbarNormalColorButton, taskbarNormalColor);
             StyleColorButton(taskbarWarnColorButton, taskbarWarnColor);
             StyleColorButton(taskbarDangerColorButton, taskbarDangerColor);
-            taskbarContrastSwitch.IsChecked = taskbarHighContrast;
-        }
-
-        private void ToggleTaskbarContrast()
-        {
-            taskbarHighContrast = !taskbarHighContrast;
-            SaveSettings();
-            ApplyTaskbarColors();
-            ShowToast(taskbarHighContrast ? "任务栏已切换为高对比度" : "任务栏已跟随主题");
         }
 
         private static void StyleColorButton(Button button, Color color)

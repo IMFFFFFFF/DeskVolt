@@ -662,6 +662,41 @@ namespace DeskVolt
                 TaskbarVisibility.SetHidden(tbHeadset.Id, false, false);
                 TaskbarVisibility.SetHidden(tbKeyboard.Id, false, false);
             }
+
+            // Taskbar ring arc geometry & memory-safe frozen geometries
+            System.Windows.Media.Geometry ring0 = TaskbarWidgetController.BuildRingArcGeometry(20.0, 2.2, 0);
+            System.Windows.Media.Geometry ring30 = TaskbarWidgetController.BuildRingArcGeometry(20.0, 2.2, 30);
+            System.Windows.Media.Geometry ring80 = TaskbarWidgetController.BuildRingArcGeometry(20.0, 2.2, 80);
+            System.Windows.Media.Geometry ring100 = TaskbarWidgetController.BuildRingArcGeometry(20.0, 2.2, 100);
+            check("ring arc returns null for zero percent", ring0 == null);
+            check("ring arc builds frozen partial stream geometry for 30 percent",
+                ring30 is System.Windows.Media.StreamGeometry && ring30.IsFrozen && !ring30.Bounds.IsEmpty);
+            check("ring arc builds frozen wider large arc for 80 percent",
+                ring80 is System.Windows.Media.StreamGeometry && ring80.IsFrozen && ring80.Bounds.Width > ring30.Bounds.Width);
+            check("ring arc builds frozen closed circle for 100 percent",
+                ring100 is System.Windows.Media.EllipseGeometry && ring100.IsFrozen);
+
+            // Surface-aware state color adaptation (dark vs light taskbar readability)
+            var brightAmber = System.Windows.Media.Color.FromRgb(0xFB, 0xBF, 0x24);
+            var darkBlue = System.Windows.Media.Color.FromRgb(0x1D, 0x4E, 0xD8);
+            System.Windows.Media.Color darkSurfaceAmber = TaskbarWidgetController.AdaptColorForSurface(brightAmber, false);
+            System.Windows.Media.Color lightSurfaceAmber = TaskbarWidgetController.AdaptColorForSurface(brightAmber, true);
+            System.Windows.Media.Color lightSurfaceDarkBlue = TaskbarWidgetController.AdaptColorForSurface(darkBlue, true);
+            double lightAmberLum = (0.299 * lightSurfaceAmber.R + 0.587 * lightSurfaceAmber.G + 0.114 * lightSurfaceAmber.B) / 255.0;
+            check("surface color adaptation preserves original color on dark surface", darkSurfaceAmber == brightAmber);
+            check("surface color adaptation darkens bright amber on light surface",
+                lightSurfaceAmber != brightAmber && lightAmberLum < 0.50);
+            check("surface color adaptation keeps already-dark custom colors intact on light surface",
+                lightSurfaceDarkBlue == darkBlue);
+
+            // Taskbar background setting migration (HighContrast / Theme / Transparent)
+            check("background setting migrates legacy TaskbarHighContrast when TaskbarBackground absent",
+                TaskbarLayout.ResolveBackgroundSetting(null, 1) == TaskbarLayout.BackgroundHighContrast &&
+                TaskbarLayout.ResolveBackgroundSetting(null, 0) == TaskbarLayout.BackgroundTheme &&
+                TaskbarLayout.ResolveBackgroundSetting(null, null) == TaskbarLayout.BackgroundHighContrast);
+            check("background setting prefers explicit TaskbarBackground over legacy flag",
+                TaskbarLayout.ResolveBackgroundSetting(TaskbarLayout.BackgroundTransparent, 1) == TaskbarLayout.BackgroundTransparent &&
+                TaskbarLayout.ResolveBackgroundSetting(TaskbarLayout.BackgroundTheme, 1) == TaskbarLayout.BackgroundTheme);
         }
     }
 }
