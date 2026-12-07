@@ -115,6 +115,117 @@ namespace DeskVolt
                 check("mchose battery = 76%", mchose != null && mchose.Percent == 76 && !mchose.Charging);
                 check("mchose device name", mchose != null && mchose.ModelName == "K7 Ultra");
 
+                // MCHOSE wireless keyboard protocols (Report 0x13 & GLW 0x55 0x05)
+                byte[] kbReq13 = MchoseKeyboardProtocol.BuildReport13Request(20);
+                check("mchose kb report13 request frame and checksum",
+                    kbReq13.Length == 20 && kbReq13[0] == 0x13 && kbReq13[1] == 0x4A && kbReq13[2] == 0x01 && kbReq13[19] == 0x5E);
+
+                byte[] kbReply94 = new byte[20];
+                kbReply94[0] = 0x13; kbReply94[1] = 0x4A; kbReply94[2] = 0x01; kbReply94[3] = 0x00; kbReply94[4] = 0x02; kbReply94[5] = 94; kbReply94[6] = 0x00;
+                int kbSum94 = 0; for (int i = 0; i < 19; i++) kbSum94 += kbReply94[i];
+                kbReply94[19] = (byte)(kbSum94 & 0xFF);
+                ProbeResult kb94 = MchoseKeyboardProtocol.ParseReport13Reply(kbReply94, null);
+                check("mchose kb report13 parses 94% discharging", kb94 != null && kb94.Percent == 94 && !kb94.Charging && !kb94.Full);
+
+                byte[] kbReply50Chg = new byte[20];
+                kbReply50Chg[0] = 0x13; kbReply50Chg[1] = 0x4A; kbReply50Chg[2] = 0x01; kbReply50Chg[3] = 0x00; kbReply50Chg[4] = 0x02; kbReply50Chg[5] = 50; kbReply50Chg[6] = 0x10;
+                int kbSum50 = 0; for (int i = 0; i < 19; i++) kbSum50 += kbReply50Chg[i];
+                kbReply50Chg[19] = (byte)(kbSum50 & 0xFF);
+                ProbeResult kb50 = MchoseKeyboardProtocol.ParseReport13Reply(kbReply50Chg, null);
+                check("mchose kb report13 parses 50% charging (0x10 nibble)", kb50 != null && kb50.Percent == 50 && kb50.Charging);
+
+                byte[] kbReplyFull = new byte[20];
+                kbReplyFull[0] = 0x13; kbReplyFull[1] = 0x4A; kbReplyFull[2] = 0x01; kbReplyFull[3] = 0x00; kbReplyFull[4] = 0x02; kbReplyFull[5] = 100; kbReplyFull[6] = 0x01;
+                int kbSumFull = 0; for (int i = 0; i < 19; i++) kbSumFull += kbReplyFull[i];
+                kbReplyFull[19] = (byte)(kbSumFull & 0xFF);
+                ProbeResult kbFull = MchoseKeyboardProtocol.ParseReport13Reply(kbReplyFull, null);
+                check("mchose kb report13 keeps 0x01 full flag non-charging", kbFull != null && kbFull.Percent == 100 && kbFull.Full && !kbFull.Charging);
+
+                byte[] kbReplyShort = new byte[] { 0x13, 0x4A, 0x01, 0x00, 0x02, 68, 0x00 };
+                ProbeResult kbShort = MchoseKeyboardProtocol.ParseReport13Reply(kbReplyShort, null);
+                check("mchose kb report13 parses 7-byte short reply", kbShort != null && kbShort.Percent == 68 && !kbShort.Charging);
+
+                kbReply94[19] ^= 0x01;
+                check("mchose kb report13 rejects bad checksum", MchoseKeyboardProtocol.ParseReport13Reply(kbReply94, null) == null);
+                byte[] kbReplyBadPct = new byte[] { 0x13, 0x4A, 0x01, 0x00, 0x02, 120, 0x00 };
+                check("mchose kb report13 rejects out-of-range percent", MchoseKeyboardProtocol.ParseReport13Reply(kbReplyBadPct, null) == null);
+
+                byte[] glwReq = MchoseKeyboardProtocol.BuildGlwReadRequest(65);
+                check("mchose kb glw 65-byte request frame",
+                    glwReq.Length == 65 && glwReq[0] == 0x00 && glwReq[1] == 0x55 && glwReq[2] == 0x05 && glwReq[4] == 0x38 && glwReq[5] == 0x38);
+
+                byte[] glwReply80 = new byte[65];
+                glwReply80[0] = 0x00; glwReply80[1] = 0xAA; glwReply80[2] = 0x05; glwReply80[3] = 0x00; glwReply80[5] = 0x38;
+                glwReply80[1 + 8 + 32] = 80;
+                int glwSum80 = 0; for (int i = 1 + 4; i < 1 + 8 + 0x38; i++) glwSum80 += glwReply80[i];
+                glwReply80[4] = (byte)(glwSum80 & 0xFF);
+                ProbeResult glw80 = MchoseKeyboardProtocol.ParseGlwReply(glwReply80, null);
+                check("mchose kb glw parses 80% discharging", glw80 != null && glw80.Percent == 80 && !glw80.Charging);
+
+                byte[] glwReplyChg = new byte[65];
+                glwReplyChg[0] = 0x00; glwReplyChg[1] = 0xAA; glwReplyChg[2] = 0x05; glwReplyChg[3] = 0x00; glwReplyChg[5] = 0x38;
+                glwReplyChg[1 + 8 + 32] = (byte)(0x80 | 65);
+                int glwSumChg = 0; for (int i = 1 + 4; i < 1 + 8 + 0x38; i++) glwSumChg += glwReplyChg[i];
+                glwReplyChg[4] = (byte)(glwSumChg & 0xFF);
+                ProbeResult glwChg = MchoseKeyboardProtocol.ParseGlwReply(glwReplyChg, null);
+                check("mchose kb glw parses 65% charging (bit 7)", glwChg != null && glwChg.Percent == 65 && glwChg.Charging);
+
+                byte[] glwReplyAsleep = new byte[65];
+                glwReplyAsleep[0] = 0x00; glwReplyAsleep[1] = 0xAA; glwReplyAsleep[2] = 0x05; glwReplyAsleep[3] = 0x00; glwReplyAsleep[5] = 0x38;
+                glwReplyAsleep[4] = 0x38;
+                ProbeResult glwAsleep = MchoseKeyboardProtocol.ParseGlwReply(glwReplyAsleep, null);
+                check("mchose kb glw treats 0% non-charging as asleep", glwAsleep != null && glwAsleep.Asleep && !glwAsleep.Percent.HasValue);
+
+                glwReply80[4] ^= 0x01;
+                check("mchose kb glw rejects bad checksum", MchoseKeyboardProtocol.ParseGlwReply(glwReply80, null) == null);
+
+                var kbProto = new MchoseKeyboardProtocol();
+                var g87Report13Group = new DeviceGroup();
+                g87Report13Group.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x201B, UsagePage = 0xFF02, Usage = 0x0002, OutputLength = 20 });
+                var g87GlwGroup = new DeviceGroup();
+                g87GlwGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x3033, UsagePage = 0xFF31, Usage = 0x0074, OutputLength = 65 });
+                var unknown3837Group = new DeviceGroup();
+                unknown3837Group.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x9999, UsagePage = 0xFF02, Usage = 0x0002, OutputLength = 65 });
+                check("mchose kb whitelist matches verified targets and rejects unknown 3837 PIDs",
+                    kbProto.Matches(g87Report13Group) && kbProto.Matches(g87GlwGroup) && !kbProto.Matches(unknown3837Group));
+
+                // SONiX / AULA / AJAZZ / candidate Wireless Link 20 01 keyboard protocol
+                byte[] s2001Req = Sonix2001KeyboardProtocol.BuildBatteryRequest(33);
+                check("sonix 2001 request frame and checksum",
+                    s2001Req.Length == 33 && s2001Req[0] == 0x00 && s2001Req[1] == 0x20 && s2001Req[2] == 0x01 && s2001Req[32] == 0x21);
+
+                byte[] s2001WithId = new byte[33];
+                s2001WithId[0] = 0x00; s2001WithId[1] = 0x20; s2001WithId[2] = 0x01; s2001WithId[3] = 0x00; s2001WithId[4] = 33;
+                ProbeResult s33 = Sonix2001KeyboardProtocol.ParseBatteryReply(s2001WithId, null);
+                check("sonix 2001 parses reply with leading report id", s33 != null && s33.Percent == 33 && !s33.Charging);
+
+                byte[] s2001NoId = new byte[] { 0x20, 0x01, 0x00, 88 };
+                ProbeResult s88 = Sonix2001KeyboardProtocol.ParseBatteryReply(s2001NoId, null);
+                check("sonix 2001 parses reply without leading report id", s88 != null && s88.Percent == 88 && !s88.Charging);
+
+                byte[] s2001Zero = new byte[] { 0x00, 0x20, 0x01, 0x00, 0x00 };
+                byte[] s2001Over = new byte[] { 0x20, 0x01, 0x00, 105 };
+                byte[] s2001WrongHdr = new byte[] { 0x00, 0x20, 0x02, 0x00, 50 };
+                check("sonix 2001 rejects zero, out-of-range, and unrelated replies",
+                    Sonix2001KeyboardProtocol.ParseBatteryReply(s2001Zero, null) == null &&
+                    Sonix2001KeyboardProtocol.ParseBatteryReply(s2001Over, null) == null &&
+                    Sonix2001KeyboardProtocol.ParseBatteryReply(s2001WrongHdr, null) == null);
+
+                var sProto = new Sonix2001KeyboardProtocol();
+                var sonixFefe = new DeviceGroup();
+                sonixFefe.Interfaces.Add(new HidInterfaceInfo { Vid = 0x0C45, Pid = 0xFEFE, UsagePage = 0xFF60, Usage = 0x0061, InputLength = 33, OutputLength = 33 });
+                var wirelessLinkD101 = new DeviceGroup();
+                wirelessLinkD101.Interfaces.Add(new HidInterfaceInfo { Vid = 0x362D, Pid = 0xD101, UsagePage = 0xFF60, Usage = 0x0061, InputLength = 33, OutputLength = 33 });
+                var aulaF108 = new DeviceGroup { Product = "F108Pro Dongle" };
+                aulaF108.Interfaces.Add(new HidInterfaceInfo { Vid = 0x05AC, Pid = 0x024F, UsagePage = 0xFF60, Usage = 0x0061, InputLength = 33, OutputLength = 33 });
+                var apple024f = new DeviceGroup { Product = "Apple Magic Keyboard" };
+                apple024f.Interfaces.Add(new HidInterfaceInfo { Vid = 0x05AC, Pid = 0x024F, UsagePage = 0xFF60, Usage = 0x0061, InputLength = 33, OutputLength = 33 });
+                var unknownFf60 = new DeviceGroup();
+                unknownFf60.Interfaces.Add(new HidInterfaceInfo { Vid = 0x1234, Pid = 0x5678, UsagePage = 0xFF60, Usage = 0x0061, InputLength = 33, OutputLength = 33 });
+                check("sonix 2001 whitelist matches 0C45:FEFE, 362D:D101, and F108 only",
+                    sProto.Matches(sonixFefe) && sProto.Matches(wirelessLinkD101) && sProto.Matches(aulaF108) &&
+                    !sProto.Matches(apple024f) && !sProto.Matches(unknownFf60));
+
                 var chargingLow = new DeviceReading { Name = "charging low", Percent = 5, Charging = true };
                 var dischargingMid = new DeviceReading { Name = "discharging mid", Percent = 40 };
                 var dischargingHigh = new DeviceReading { Name = "discharging high", Percent = 80 };

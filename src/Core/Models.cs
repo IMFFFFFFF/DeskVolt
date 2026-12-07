@@ -172,6 +172,12 @@ namespace DeskVolt
             Add(m, 0x5253, 0x00B0, "MCHOSE L7 Pro", DeviceKind.Mouse, false);
             Add(m, 0x3837, 0x1001, "MCHOSE K7 Ultra", DeviceKind.Mouse, true);
             Add(m, 0x3837, 0x4150, "MCHOSE K7 Ultra", DeviceKind.Mouse, false);
+            Add(m, 0x3837, 0x201B, "MCHOSE G87 V2", DeviceKind.Keyboard, true);
+            Add(m, 0x3837, 0x3033, "MCHOSE 无线键盘", DeviceKind.Keyboard, true);
+            Add(m, 0x41E4, 0x2001, "MCHOSE G87 / K87", DeviceKind.Keyboard, true);
+            Add(m, 0x41E4, 0x2004, "MCHOSE G98 Pro", DeviceKind.Keyboard, true);
+            Add(m, 0x0C45, 0xFEFE, "2.4G 无线键盘", DeviceKind.Keyboard, true);
+            Add(m, 0x362D, 0xD101, "Wireless Link 无线键盘", DeviceKind.Keyboard, true);
             Add(m, 0x1956, 0x3069, "Bloody SG5 Pro", DeviceKind.Mouse, true);
             Add(m, 0x1956, 0x3144, "Bloody SG5 Pro", DeviceKind.Mouse, false);
 
@@ -285,10 +291,13 @@ namespace DeskVolt
                 case 0x1D57: return "Attack Shark";
                 case 0x5253: return "MCHOSE";
                 case 0x3837: return "MCHOSE";
+                case 0x41E4: return "MCHOSE";
                 case 0x1956: return "A4Tech Bloody";
                 case 0x045E: return "Microsoft";
                 case 0x054C: return "Sony";
                 case 0x3434: return "Keychron";
+                case 0x362D: return "Wireless Link";
+                case 0x0C45: return "SONiX";
                 case 0x24AE: return "Rapoo 雷柏";
                 case 0x2D99: return "Edifier 漫步者";
                 default: return "外设厂商";

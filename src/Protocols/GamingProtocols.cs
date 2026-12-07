@@ -189,6 +189,311 @@ namespace DeskVolt
         }
     }
 
+    /// <summary>
+    /// Read-only 2.4G battery protocols for MCHOSE wireless keyboards (M HUB):
+    /// 1) 0xFF02:0x0002 20-byte additive-checksum Output Report (0x13 0x4A 0x01)
+    ///    for G87 V2 (3837:201B), G87/K87 (41E4:2001), and G98 Pro (41E4:2004).
+    /// 2) M HUB GLW 64-byte read block (command 0x05) for shared 3837:3033
+    ///    keyboard receivers (G87 V2 / G75 V2 / K87S / K99 V3).
+    /// Strictly restricted to verified VID:PID + collection whitelists.
+    /// </summary>
+    public sealed class MchoseKeyboardProtocol : HidProtocol
+    {
+        private const byte Report13Id = 0x13;
+        private const byte Report13Cmd = 0x4A;
+        private const byte Report13Sub = 0x01;
+        private const byte GlwReqFlag = 0x55;
+        private const byte GlwReplyFlag = 0xAA;
+        private const byte GlwCmdReadConfig = 0x05;
+        private const byte GlwReadSize = 0x38;
+
+        public override string Name { get { return "MCHOSE 键盘 2.4G"; } }
+
+        internal static bool IsReport13Target(DeviceGroup group)
+        {
+            if (group == null) return false;
+            bool knownId = (group.Vid == 0x3837 && group.Pid == 0x201B)
+                || (group.Vid == 0x41E4 && (group.Pid == 0x2001 || group.Pid == 0x2004));
+            return knownId && group.Interfaces.Any(i => i.UsagePage == 0xFF02 && i.Usage == 0x0002);
+        }
+
+        internal static bool IsGlwTarget(DeviceGroup group)
+        {
+            if (group == null) return false;
+            if (group.Vid != 0x3837 || group.Pid != 0x3033) return false;
+            return group.Interfaces.Any(i =>
+                i.OutputLength >= 64 &&
+                ((i.UsagePage == 0xFF31 && i.Usage == 0x0074) ||
+                 (i.UsagePage == 0x0001 && i.Usage == 0x0000 && i.InterfaceNumber == 1)));
+        }
+
+        public override bool Matches(DeviceGroup group)
+        {
+            return IsReport13Target(group) || IsGlwTarget(group);
+        }
+
+        public override ProbeResult Probe(DeviceGroup group)
+        {
+            if (IsReport13Target(group)) return ProbeReport13(group);
+            if (IsGlwTarget(group)) return ProbeGlw(group);
+            return null;
+        }
+
+        private ProbeResult ProbeReport13(DeviceGroup group)
+        {
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i => i.UsagePage == 0xFF02 && i.Usage == 0x0002);
+            if (iface == null) return null;
+            string error;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
+            {
+                if (handle == null) return null;
+                int readLength = Math.Max(20, iface.InputLength);
+                DrainInput(handle, readLength, 2);
+                byte[] request = BuildReport13Request(iface.OutputLength);
+                bool sent = handle.Write(request, 700) || handle.SetOutputReport(request);
+                if (!sent) return null;
+                Thread.Sleep(30);
+                for (int i = 0; i < 6; i++)
+                {
+                    byte[] reply = handle.Read(readLength, 220);
+                    ProbeResult parsed = ParseReport13Reply(reply, group);
+                    if (parsed != null) return parsed;
+                }
+            }
+            return Result(null, false, false, true, "MCHOSE 2.4G", "接收器在线，键盘休眠或未唤醒");
+        }
+
+        private ProbeResult ProbeGlw(DeviceGroup group)
+        {
+            var candidates = new List<HidInterfaceInfo>();
+            HidInterfaceInfo vendorCol = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == 0xFF31 && i.Usage == 0x0074 && i.OutputLength >= 64);
+            if (vendorCol != null) candidates.Add(vendorCol);
+            HidInterfaceInfo desktopCol = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == 0x0001 && i.Usage == 0x0000 && i.InterfaceNumber == 1 && i.OutputLength >= 64);
+            if (desktopCol != null && desktopCol != vendorCol) candidates.Add(desktopCol);
+
+            bool openedAny = false;
+            foreach (HidInterfaceInfo iface in candidates)
+            {
+                string error;
+                using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
+                {
+                    if (handle == null) continue;
+                    openedAny = true;
+                    int readLength = Math.Max(65, iface.InputLength);
+                    DrainInput(handle, readLength, 2);
+                    byte[] request = BuildGlwReadRequest(iface.OutputLength);
+                    bool sent = handle.Write(request, 700) || handle.SetOutputReport(request);
+                    if (!sent) continue;
+                    Thread.Sleep(30);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        byte[] reply = handle.Read(readLength, 220);
+                        ProbeResult parsed = ParseGlwReply(reply, group);
+                        if (parsed != null) return parsed;
+                    }
+                }
+            }
+            if (!openedAny) return null;
+            return Result(null, false, false, true, "MCHOSE GLW", "接收器在线，键盘休眠或未唤醒");
+        }
+
+        private static void DrainInput(HidHandle handle, int length, int maxFrames)
+        {
+            for (int i = 0; i < maxFrames; i++)
+            {
+                byte[] stale = handle.Read(length, 25);
+                if (stale == null || stale.Length == 0) break;
+            }
+        }
+
+        internal static byte[] BuildReport13Request(int outputLength)
+        {
+            int length = outputLength >= 20 ? outputLength : 20;
+            var packet = new byte[length];
+            packet[0] = Report13Id;
+            packet[1] = Report13Cmd;
+            packet[2] = Report13Sub;
+            int sum = 0;
+            for (int i = 0; i < 19; i++) sum += packet[i];
+            packet[19] = (byte)(sum & 0xFF);
+            return packet;
+        }
+
+        internal static ProbeResult ParseReport13Reply(byte[] buffer, DeviceGroup group)
+        {
+            if (buffer == null || buffer.Length < 6) return null;
+            int offset;
+            if (buffer.Length >= 7 && buffer[0] == Report13Id && buffer[1] == Report13Cmd && buffer[2] == Report13Sub)
+            {
+                offset = 0;
+                if (buffer.Length >= 20)
+                {
+                    int sum = 0;
+                    for (int i = 0; i < 19; i++) sum += buffer[i];
+                    if ((byte)(sum & 0xFF) != buffer[19]) return null;
+                }
+            }
+            else if (buffer[0] == Report13Cmd && buffer[1] == Report13Sub)
+            {
+                offset = -1;
+                if (buffer.Length >= 19)
+                {
+                    int sum = Report13Id;
+                    for (int i = 0; i < 18; i++) sum += buffer[i];
+                    if ((byte)(sum & 0xFF) != buffer[18]) return null;
+                }
+            }
+            else
+            {
+                return null;
+            }
+
+            if (buffer[offset + 3] != 0x00 || buffer[offset + 4] != 0x02) return null;
+            int percent = buffer[offset + 5];
+            if (percent < 0 || percent > 100) return null;
+            byte flags = (offset + 6 < buffer.Length) ? buffer[offset + 6] : (byte)0;
+            bool charging = (flags & 0xF0) == 0x10;
+            bool full = percent >= 100 || (!charging && (flags & 0x0F) == 0x01 && percent >= 95);
+            ProbeResult result = Result(percent, charging, full, false, "MCHOSE 2.4G", "2.4G 键盘");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) result.ModelName = group.Name;
+            return result;
+        }
+
+        internal static byte[] BuildGlwReadRequest(int outputLength)
+        {
+            int length = outputLength >= 64 ? outputLength : 65;
+            var packet = new byte[length];
+            int offset = length >= 65 ? 1 : 0;
+            packet[offset + 0] = GlwReqFlag;
+            packet[offset + 1] = GlwCmdReadConfig;
+            packet[offset + 2] = 0x00;
+            packet[offset + 3] = GlwReadSize; // checksum = size (0x38) + offset (0)
+            packet[offset + 4] = GlwReadSize;
+            return packet;
+        }
+
+        internal static ProbeResult ParseGlwReply(byte[] buffer, DeviceGroup group)
+        {
+            if (buffer == null || buffer.Length < 41) return null;
+            int offset = -1;
+            if (buffer.Length >= 65 && buffer[0] == 0x00 && buffer[1] == GlwReplyFlag) offset = 1;
+            else if (buffer.Length >= 64 && buffer[0] == GlwReplyFlag) offset = 0;
+            if (offset < 0) return null;
+
+            if (buffer[offset + 0] != GlwReplyFlag || buffer[offset + 1] != GlwCmdReadConfig || buffer[offset + 2] != 0x00)
+                return null;
+            int size = buffer[offset + 4];
+            if (size < 33 || offset + 8 + size > buffer.Length) return null;
+
+            int sum = 0;
+            for (int i = offset + 4; i < offset + 8 + size; i++) sum += buffer[i];
+            if ((byte)(sum & 0xFF) != buffer[offset + 3]) return null;
+
+            byte batt = buffer[offset + 8 + 32];
+            bool charging = (batt & 0x80) != 0;
+            int percent = batt & 0x7F;
+            if (percent > 100) return null;
+            if (percent == 0 && !charging)
+                return Result(null, false, false, true, "MCHOSE GLW", "键盘休眠或未唤醒");
+
+            ProbeResult result = Result(percent, charging, percent >= 100, false, "MCHOSE GLW", "2.4G 键盘");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) result.ModelName = group.Name;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Read-only 33-byte 0x20 0x01 battery query over 0xFF60:0x0061 for SONiX-based
+    /// 2.4G tri-mode keyboards (AULA / AJAZZ / EWEADN on 0C45:FEFE, AULA F108 Pro on
+    /// 05AC:024F with F108 product match, and candidate Wireless Link 362D:D101).
+    /// Returns null silently if the firmware does not answer with a valid 20 01 00 <1..100> frame.
+    /// </summary>
+    public sealed class Sonix2001KeyboardProtocol : HidProtocol
+    {
+        public override string Name { get { return "SONiX 2.4G 键盘"; } }
+
+        public override bool Matches(DeviceGroup group)
+        {
+            if (group == null) return false;
+            bool knownTarget = (group.Vid == 0x0C45 && group.Pid == 0xFEFE)
+                || (group.Vid == 0x362D && group.Pid == 0xD101)
+                || (group.Vid == 0x05AC && group.Pid == 0x024F && IsF108Product(group));
+            if (!knownTarget) return false;
+            return group.Interfaces.Any(i =>
+                i.UsagePage == 0xFF60 && i.Usage == 0x0061 && i.OutputLength >= 33 && i.InputLength >= 33);
+        }
+
+        private static bool IsF108Product(DeviceGroup group)
+        {
+            string prod = group.Product ?? "";
+            string name = group.Name ?? "";
+            return prod.IndexOf("F108", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("F108", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public override ProbeResult Probe(DeviceGroup group)
+        {
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == 0xFF60 && i.Usage == 0x0061 && i.OutputLength >= 33 && i.InputLength >= 33);
+            if (iface == null) return null;
+
+            string error;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
+            {
+                if (handle == null) return null;
+                int readLength = Math.Max(33, iface.InputLength);
+                for (int i = 0; i < 2; i++)
+                {
+                    byte[] stale = handle.Read(readLength, 25);
+                    if (stale == null || stale.Length == 0) break;
+                }
+                byte[] request = BuildBatteryRequest(iface.OutputLength);
+                bool sent = handle.Write(request, 700) || handle.SetOutputReport(request);
+                if (!sent) return null;
+                Thread.Sleep(30);
+                for (int i = 0; i < 5; i++)
+                {
+                    byte[] reply = handle.Read(readLength, 200);
+                    ProbeResult parsed = ParseBatteryReply(reply, group);
+                    if (parsed != null) return parsed;
+                }
+            }
+            return null;
+        }
+
+        internal static byte[] BuildBatteryRequest(int outputLength)
+        {
+            int length = outputLength >= 33 ? outputLength : 33;
+            var packet = new byte[length];
+            packet[0] = 0x00;
+            packet[1] = 0x20;
+            packet[2] = 0x01;
+            int sum = 0;
+            for (int i = 1; i < 32; i++) sum += packet[i];
+            packet[32] = (byte)(sum & 0xFF);
+            return packet;
+        }
+
+        internal static ProbeResult ParseBatteryReply(byte[] buffer, DeviceGroup group)
+        {
+            if (buffer == null || buffer.Length < 4) return null;
+            int offset = -1;
+            if (buffer.Length >= 5 && buffer[0] == 0x00 && buffer[1] == 0x20 && buffer[2] == 0x01 && buffer[3] == 0x00)
+                offset = 1;
+            else if (buffer[0] == 0x20 && buffer[1] == 0x01 && buffer[2] == 0x00)
+                offset = 0;
+            if (offset < 0) return null;
+
+            int percent = buffer[offset + 3];
+            if (percent < 1 || percent > 100) return null;
+            ProbeResult result = Result(percent, false, percent >= 100, false, "2.4G HID (20 01)", "2.4G 键盘");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) result.ModelName = group.Name;
+            return result;
+        }
+    }
+
     public sealed class LamzuProtocol : HidProtocol
     {
         public override string Name { get { return "Lamzu HID"; } }

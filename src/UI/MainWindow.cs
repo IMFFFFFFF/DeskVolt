@@ -1641,18 +1641,27 @@ namespace DeskVolt
         private void CopyDiagnostics()
         {
             if (lastInventory.Count == 0) { ShowToast("还没有可复制的设备信息"); return; }
+            IEnumerable<InventoryRow> query = lastInventory;
+            bool filtered = inventoryOnlySupported || !string.IsNullOrEmpty(inventoryFilter);
+            if (inventoryOnlySupported) query = query.Where(r => r != null && r.IsSupported);
+            if (!string.IsNullOrEmpty(inventoryFilter)) query = query.Where(r => MatchesFilter(r, inventoryFilter));
+            List<InventoryRow> rows = query.ToList();
+            if (rows.Count == 0) { rows = lastInventory; filtered = false; }
+
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("DeskVolt 诊断信息");
             sb.AppendLine("时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             sb.AppendLine("系统：" + Environment.OSVersion.VersionString + " / " + (Environment.Is64BitOperatingSystem ? "x64" : "x86"));
-            sb.AppendLine("接口数：" + lastInventory.Count);
+            sb.AppendLine("接口数：" + rows.Count + (filtered ? "（已筛选，总计 " + lastInventory.Count + "）" : ""));
             sb.AppendLine("========================================");
-            foreach (InventoryRow row in lastInventory)
+            foreach (InventoryRow row in rows)
             {
                 sb.AppendLine(row.Detail);
                 sb.AppendLine("----------------------------------------");
             }
-            CopyText(sb.ToString(), "诊断信息已复制，可发给开发者适配新设备");
+            CopyText(sb.ToString(), filtered
+                ? "已复制当前筛选的 " + rows.Count + " 条设备诊断信息"
+                : "诊断信息已复制，可发给开发者适配新设备");
         }
 
         private void OpenDeviceRequest()
@@ -1674,8 +1683,41 @@ namespace DeskVolt
 
         private void CopyText(string text, string message)
         {
-            try { Clipboard.SetText(text ?? ""); ShowToast(message); }
-            catch (Exception ex) { Log.Error("Clipboard failed: " + ex.Message); ShowToast("复制失败，请打开日志查看"); }
+            string safe = text ?? "";
+            IntPtr ownerHwnd = window != null ? new WindowInteropHelper(window).Handle : IntPtr.Zero;
+            string win32Err;
+            if (Win32Helper.TrySetClipboardText(ownerHwnd, safe, out win32Err))
+            {
+                ShowToast(message);
+                return;
+            }
+            try
+            {
+                Clipboard.SetDataObject(safe, true);
+                ShowToast(message);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Clipboard failed (" + win32Err + "): " + ex.Message);
+            }
+            try
+            {
+                string logDir = Log.LogDirectory;
+                if (!string.IsNullOrEmpty(logDir))
+                {
+                    Directory.CreateDirectory(logDir);
+                    string fallbackPath = System.IO.Path.Combine(logDir, "diagnostics.txt");
+                    File.WriteAllText(fallbackPath, safe, System.Text.Encoding.UTF8);
+                    ShowToast("剪贴板被占用，已保存到 logs\\diagnostics.txt");
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Diagnostics fallback write failed: " + ex.Message);
+                ShowToast("复制失败，请使用 DeskVolt.exe --dump 导出");
+            }
         }
 
         private void ShowTrayHelp()

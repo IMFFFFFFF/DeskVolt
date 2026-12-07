@@ -72,6 +72,8 @@ namespace DeskVolt
             new RazerHeadsetProtocol(),
             new AtkProtocol(),
             new MchoseProtocol(),
+            new MchoseKeyboardProtocol(),
+            new Sonix2001KeyboardProtocol(),
             new LamzuProtocol(),
             new HyperXProtocol(),
             new LogitechProtocol(),

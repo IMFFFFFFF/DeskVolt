@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.5 (2026-12-07)
+- Fixed **diagnostic copy failure (`CLIPBRD_E_CANT_OPEN`)**: replaced single-shot WPF `Clipboard.SetText` with a pure Win32 Unicode clipboard writer featuring 8 short retries, a `Clipboard.SetDataObject` fallback, and automatic fallback export to `%LOCALAPPDATA%\DeskVolt\logs\diagnostics.txt`. Clicking "复制诊断信息" while filtering now exports only the matched devices.
+- Added **MCHOSE wireless keyboard 2.4G protocols** (`MchoseKeyboardProtocol`, strictly VID:PID + collection whitelisted):
+  - `0xFF02:0x0002` 20-byte additive-checksum Output Report (`13 4A 01`) for **G87 V2** (`3837:201B`), **G87 / K87** (`41E4:2001`), and **G98 Pro** (`41E4:2004`).
+  - M HUB **GLW** 64-byte read block (`55 05`) for shared `3837:3033` receivers (**G87 V2 / G75 V2 / K87S / K99 V3**).
+- Added **SONiX / AULA / AJAZZ `20 01` read-only 2.4G keyboard protocol** (`Sonix2001KeyboardProtocol`, 33-byte Output Report over `0xFF60:0x0061`) covering `0C45:FEFE` (AULA / AJAZZ / EWEADN), `05AC:024F` (F108 Pro product-matched), and candidate `362D:D101` (`Wireless Link`, silent no-op when unsupported).
+- Added 18 unit tests covering both MCHOSE keyboard protocols, `20 01` framing/parsing, and strict VID:PID whitelists (`169 / 169` self-tests).
+
 ## v1.0.4 (2026-12-04)
 - Added **Ring style** (`圆环`) for the taskbar battery strip alongside the classic **Name** (`名称`) style: renders a compact 20 DIP pure-vector progress ring around per-category device icons (mouse, headset, keyboard, controller, speaker, generic) with bold percentage readouts, plus a lightweight charging bolt indicator across both styles.
 - Upgraded the taskbar backdrop toggle into a 3-way **Background selector** (`高对比` High Contrast / `跟随主题` Follow Theme / `透明` Transparent), seamlessly migrating legacy `TaskbarHighContrast` settings. Transparent mode blends directly into the Windows taskbar and automatically adapts icons, dividers, and bright status colors for light taskbars via cached, event-driven `SystemUsesLightTheme` detection.

@@ -376,6 +376,17 @@ namespace DeskVolt
 
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr hwnd, string subAppName, IntPtr subIdList);
+
+        public const uint CF_UNICODETEXT = 13;
+        public const uint GMEM_MOVEABLE = 0x0002;
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool OpenClipboard(IntPtr hWndNewOwner);
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool CloseClipboard();
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool EmptyClipboard();
+        [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalLock(IntPtr hMem);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GlobalUnlock(IntPtr hMem);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GlobalFree(IntPtr hMem);
     }
 
     internal static class Win32Helper
@@ -452,6 +463,72 @@ namespace DeskVolt
                 return true;
             }
             finally { handle.Free(); }
+        }
+
+        public static bool TrySetClipboardText(IntPtr ownerHwnd, string text, out string error)
+        {
+            error = null;
+            string safe = text ?? "";
+            int lastErr = 0;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                if (NativeMethods.OpenClipboard(ownerHwnd))
+                {
+                    IntPtr hGlobal = IntPtr.Zero;
+                    try
+                    {
+                        if (!NativeMethods.EmptyClipboard())
+                        {
+                            lastErr = Marshal.GetLastWin32Error();
+                            continue;
+                        }
+                        char[] chars = safe.ToCharArray();
+                        int bytes = (chars.Length + 1) * 2;
+                        hGlobal = NativeMethods.GlobalAlloc(NativeMethods.GMEM_MOVEABLE, (UIntPtr)bytes);
+                        if (hGlobal == IntPtr.Zero)
+                        {
+                            lastErr = Marshal.GetLastWin32Error();
+                            continue;
+                        }
+                        IntPtr ptr = NativeMethods.GlobalLock(hGlobal);
+                        if (ptr == IntPtr.Zero)
+                        {
+                            lastErr = Marshal.GetLastWin32Error();
+                            NativeMethods.GlobalFree(hGlobal);
+                            hGlobal = IntPtr.Zero;
+                            continue;
+                        }
+                        try
+                        {
+                            if (chars.Length > 0) Marshal.Copy(chars, 0, ptr, chars.Length);
+                            Marshal.WriteInt16(ptr, chars.Length * 2, 0);
+                        }
+                        finally
+                        {
+                            NativeMethods.GlobalUnlock(hGlobal);
+                        }
+                        if (NativeMethods.SetClipboardData(NativeMethods.CF_UNICODETEXT, hGlobal) == IntPtr.Zero)
+                        {
+                            lastErr = Marshal.GetLastWin32Error();
+                            NativeMethods.GlobalFree(hGlobal);
+                            hGlobal = IntPtr.Zero;
+                            continue;
+                        }
+                        // Ownership transferred to Windows clipboard on success.
+                        hGlobal = IntPtr.Zero;
+                        return true;
+                    }
+                    finally
+                    {
+                        NativeMethods.CloseClipboard();
+                        if (hGlobal != IntPtr.Zero) NativeMethods.GlobalFree(hGlobal);
+                    }
+                }
+                lastErr = Marshal.GetLastWin32Error();
+                System.Threading.Thread.Sleep(15);
+            }
+            error = "Win32 clipboard error " + lastErr;
+            return false;
         }
 
         public static void TrimWorkingSet()

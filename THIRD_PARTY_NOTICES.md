@@ -9,6 +9,6 @@ The following open-source projects and community protocol specifications served 
 - **Logitech HID++ 1.0 / 2.0** — Public documentation and community references (Solaar / libratbag).
 - **Razer HID & 2.4G Headset Protocols** — Community protocol documentation (OpenRazer / HeadsetControl).
 - **SteelSeries, Corsair, HyperX & ASUS HID Headset/Mouse Protocols** — Community protocol documentation (HeadsetControl / OpenRGB / rivalcfg / ckb-next).
-- **Nordic52 / Nordic54 / Lamzu / MCHOSE 2.4G Protocols** — Public community HID analysis (including MIT-licensed `atk-control` CID/MID protocol documentation) and original MIT-licensed GearPower project concepts.
+- **Nordic52 / Nordic54 / Lamzu / MCHOSE / SONiX 2.4G Protocols** — Public community HID analysis (including MIT-licensed `atk-control` CID/MID protocol documentation, MIT-licensed `HeyOkay/HaloBattery`, `battery-hub/battery-hub`, `aliezzzz/mchose-battery`, and `meitar/aula-driver` public read-only keyboard battery notes) and original MIT-licensed GearPower project concepts.
 
 All product names, trademarks, and registered trademarks are the property of their respective owners.
