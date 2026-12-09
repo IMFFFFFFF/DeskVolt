@@ -172,12 +172,17 @@ namespace DeskVolt
             Add(m, 0x5253, 0x00B0, "MCHOSE L7 Pro", DeviceKind.Mouse, false);
             Add(m, 0x3837, 0x1001, "MCHOSE K7 Ultra", DeviceKind.Mouse, true);
             Add(m, 0x3837, 0x4150, "MCHOSE K7 Ultra", DeviceKind.Mouse, false);
+            Add(m, 0x3837, 0x1015, "MCHOSE K87 / G87 V3", DeviceKind.Keyboard, true);
             Add(m, 0x3837, 0x201B, "MCHOSE G87 V2", DeviceKind.Keyboard, true);
             Add(m, 0x3837, 0x3033, "MCHOSE 无线键盘", DeviceKind.Keyboard, true);
             Add(m, 0x41E4, 0x2001, "MCHOSE G87 / K87", DeviceKind.Keyboard, true);
             Add(m, 0x41E4, 0x2004, "MCHOSE G98 Pro", DeviceKind.Keyboard, true);
             Add(m, 0x0C45, 0xFEFE, "2.4G 无线键盘", DeviceKind.Keyboard, true);
             Add(m, 0x362D, 0xD101, "Wireless Link 无线键盘", DeviceKind.Keyboard, true);
+            Add(m, 0x248D, 0x5B5F, "2.4G 无线鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x248D, 0x5B5E, "2.4G 无线鼠标", DeviceKind.Mouse, false);
+            Add(m, 0x248A, 0x5B2F, "Delux M800 Pro", DeviceKind.Mouse, true);
+            Add(m, 0x248A, 0x5B2E, "Delux M800 Pro", DeviceKind.Mouse, false);
             Add(m, 0x1956, 0x3069, "Bloody SG5 Pro", DeviceKind.Mouse, true);
             Add(m, 0x1956, 0x3144, "Bloody SG5 Pro", DeviceKind.Mouse, false);
 
@@ -322,7 +327,7 @@ namespace DeskVolt
             string[] generic = new string[]
             {
                 "usb receiver", "usb receiver ", "2.4g wireless receiver", "2.4g receiver",
-                "wireless receiver", "usb dongle", "receiver", "compx", "usb composite device",
+                "wireless receiver", "wireless-receiver", "usb dongle", "receiver", "compx", "usb composite device",
                 "hid-compliant mouse", "hid-compliant keyboard", "hid-compliant vendor-defined device",
                 "hid-compliant system controller", "hid-compliant consumer control device",
                 "usb 输入设备", "usb input device", "usb 复合设备", "无线接收器", "接收器",

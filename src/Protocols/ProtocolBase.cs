@@ -74,6 +74,7 @@ namespace DeskVolt
             new MchoseProtocol(),
             new MchoseKeyboardProtocol(),
             new Sonix2001KeyboardProtocol(),
+            new Feature0C20MouseProtocol(),
             new LamzuProtocol(),
             new HyperXProtocol(),
             new LogitechProtocol(),

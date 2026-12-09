@@ -37,9 +37,9 @@
 
 很多无线鼠标、耳机、键盘和手柄需要各自安装臃肿的厂商驱动套件（动辄数百 MB 内存 + 后台常驻服务 + 账号登录），只为了看一眼剩余电量。
 
-**DeskVolt** 用一个约 448 KB 的单文件 `.exe` 解决这件事：
+**DeskVolt** 用一个约 468 KB 的单文件 `.exe` 解决这件事：
 
-- **跨品牌通用读取**：内置「通用蓝牙 / BLE GATT + 标准 HID + XInput 手柄 + 9 大外设品牌 2.4G 私有协议」双层探测引擎，不绑定单一品牌。
+- **跨品牌通用读取**：内置「通用蓝牙 / BLE GATT + 标准 HID + XInput 手柄 + 10+ 主流外设品牌 2.4G 私有协议」双层探测引擎，不绑定单一品牌。
 - **极致轻巧低占用**：纯软件渲染（`RenderMode.SoftwareOnly`）、纯 Win32 托盘与颜色选择器（彻底脱离 WinForms）、事件驱动主题监听、隐藏到托盘清空视觉树并裁剪工作集，**后台常驻仅约 2.5 MB 物理内存**。
 - **纯本地、零联网**：不会发起任何后台网络请求或遥测上传，所有设置、缓存与记录仅存储在本地。
 - **本地实测自学习续航**：基于真实在线掉电段（EWMA 平滑，自动剔除充电/休眠/断联/长断档）独立学习每台设备的活跃耗电率，冷启动即给出保守参考时间，使用后自动校准为实测剩余可用时间。
@@ -79,8 +79,9 @@
 | **Corsair 海盗船** | Slipstream / 2.4G HID | HS80 RGB Wireless、Virtuoso RGB Wireless / SE / XT、Slipstream 鼠标 |
 | **HyperX 极度未知** | 2.4G HID | Cloud Alpha Wireless、Cloud III Wireless、Cloud Flight / Flight S |
 | **ATK / VXE / VGN / 达尔优 / Pulsar** | Nordic52 / Nordic54 | ATK X1 / F1 / A9 / Zero、VXE R1、VGN F1/F2、Zaopin、Scyrox、Dareu A950、Pulsar 等 |
-| **MCHOSE 迈从** | `0x11`/`0x13` 鼠标 + `0x13 4A` / GLW 键盘 | L7 Pro、K7 Ultra 鼠标；G87 V2 / G87 / K87 / G98 Pro / G75 V2 / K99 V3 无线键盘 |
+| **MCHOSE 迈从** | `0x11`/`0x13` 鼠标 + `0x13 4A` / GLW / V2 `0x4D` 键盘 | L7 Pro、K7 Ultra 鼠标；G87 V2 / G87 / K87 / K87 V3 / G87 V3 / G98 Pro / G75 V2 / K99 V3 无线键盘 |
 | **AULA / AJAZZ / SONiX 2.4G 键盘** | `0xFF60` `20 01` 33 字节只读协议 | 狼蛛（AULA F108 Pro 等）、黑爵（AJAZZ）、前行者（EWEADN）等 `0C45:FEFE` 接收器（含 `362D:D101` 候选） |
+| **机械革命 / 狼蛛 / 多彩等公版 2.4G 鼠标** | `0xFF00` Feature `0x0C 01 20` 33 字节只读协议 | 机械革命 耀·M510、狼蛛 SC580se（`248D:5B5F`）、多彩 Delux M800 Pro（`248A:5B2F`）等同方案无线鼠标 |
 | **Lamzu 兰族** | `0x83` Feature Report | Maya X、Inca 等 |
 
 > 没有读到你的设备？打开软件左侧 **「清单」** 页，点击对应接口复制诊断信息，提交到 GitHub Issue 即可协助适配。

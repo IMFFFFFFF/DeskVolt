@@ -343,7 +343,7 @@ namespace DeskVolt
             toastText = Find<TextBlock>("ToastText");
 
             refreshTimer = new DispatcherTimer();
-            refreshTimer.Tick += (s, e) => { if (!scanning && !TaskbarGeometry.IsFullscreenForeground()) Scan(); };
+            refreshTimer.Tick += (s, e) => { if (!scanning && !TaskbarGeometry.IsFullscreenForeground()) Scan(false); };
             toastTimer = new DispatcherTimer();
             toastTimer.Interval = TimeSpan.FromSeconds(2.2);
             toastTimer.Tick += (s, e) => { toastTimer.Stop(); HideToast(); };
@@ -483,7 +483,13 @@ namespace DeskVolt
             if (hwndSource != null) { try { hwndSource.RemoveHook(WndProc); } catch { } hwndSource = null; }
             if (tray != null) { try { tray.Dispose(); } catch { } tray = null; }
             if (taskbarWidget != null) { try { taskbarWidget.Dispose(); } catch { } taskbarWidget = null; }
-            if (!demoMode) { BatteryCache.Flush(); DeviceHistory.Flush(); }
+            if (!demoMode)
+            {
+                ChargeHistory.Store.Flush();
+                BatteryUsage.Store.Flush();
+                BatteryCache.Flush();
+                DeviceHistory.Flush();
+            }
         }
 
         private T Find<T>(string name) where T : class { return window.FindName(name) as T; }
@@ -1277,6 +1283,11 @@ namespace DeskVolt
 
         private void Scan()
         {
+            Scan(true);
+        }
+
+        private void Scan(bool forceBluetoothRefresh)
+        {
             if (scanning) return;
             scanning = true;
             checkDoneTimer.Stop();
@@ -1299,7 +1310,7 @@ namespace DeskVolt
 
             Task.Factory.StartNew(() =>
             {
-                try { return Scanner.Scan(); }
+                try { return Scanner.Scan(forceBluetoothRefresh); }
                 catch (Exception ex)
                 {
                     Log.Error("Scan crashed: " + ex);

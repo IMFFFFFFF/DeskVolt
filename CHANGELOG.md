@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.6 (2026-12-09)
+- Fixed **HID overlapped async buffer pinning** (`NativeMethods.cs`): pinned all managed input/output `byte[]` buffers via `GCHandle(..., Pinned)` and allocated unmanaged `OVERLAPPED` structures across `Read`, `Write`, and `Ioctl`, releasing them only after Windows confirms completion or cancellation via `CancelIoEx` + `GetOverlappedResult(..., true)`. Prevents rare corrupted readings or crashes during background GC compaction.
+- Fixed **BLE GATT battery refresh flags & stale-cache handling** (`BluetoothGatt.cs`, `Scanner.cs`, `MainWindow.cs`, `BatteryCache.cs`, `DeviceHistory.cs`, `DeviceCardBuilder.cs`):
+  - Replaced mistaken `0x02` (`CONNECTION_AUTHENTICATED`) with Windows SDK `0x04` (`FORCE_READ_FROM_DEVICE`) and `0x08` (`FORCE_READ_FROM_CACHE`).
+  - Manual refresh triggers a timeout-isolated (1.5s) live `0x04` device read with graceful fallback to `0x08` cached readings marked as 「上次读数」 (`FromCache = true`); background polling throttles live GATT reads to avoid blocking scans or waking sleeping BLE devices.
+  - Prevented `FromCache` readings from overwriting real timestamps in `BatteryCache` or refreshing `LastSeen` in `DeviceHistory`, and aligned dashboard status badges with tray/taskbar indicators.
+- Unified **atomic persistence** across all local storage files (`AtomicFile.cs`): writes to a unique same-directory `.tmp` file with `Flush(true)` and bounded retry `File.Replace` / `File.Move`, now covering `BatteryCache`, `DeviceHistory`, `ChargeHistory` (with thread-safety lock, dirty tracking, and exit `Flush`), and `BatteryUsage`.
+- Added **MCHOSE Protocol V2 (`0x4D` over `0xFF80:0x0001`)** support in `MchoseKeyboardProtocol` for shared `3837:1015` 2.4G receivers (**MCHOSE K87 V3 / G87 V3**, read-only `0x0904` battery + `0x0900` device-info queries over Interrupt-OUT).
+- Added **shared OEM Feature `0x0C 0x01 0x20 0x00` 2.4G mouse protocol** (`Feature0C20MouseProtocol`, 33-byte Feature Report over `0xFF00:0x0001`) covering `248D:5B5F/5B5E` (**MECHREVO M510 / 耀·M510**, **AULA SC580se**, and sibling OEM mice) and `248A:5B2F/5B2E` (**Delux M800 Pro**), with generic parsing and zero-payload echo rejection.
+- Added 33 unit tests covering MCHOSE V2, OEM Feature `0x0C/0x20`, `OVERLAPPED` ABI layout, BLE GATT refresh/fallback policies, `BatteryCache` stale-cache isolation, and `AtomicFile` replacement/lock safety (`202 / 202` self-tests).
+
 ## v1.0.5 (2026-12-07)
 - Fixed **diagnostic copy failure (`CLIPBRD_E_CANT_OPEN`)**: replaced single-shot WPF `Clipboard.SetText` with a pure Win32 Unicode clipboard writer featuring 8 short retries, a `Clipboard.SetDataObject` fallback, and automatic fallback export to `%LOCALAPPDATA%\DeskVolt\logs\diagnostics.txt`. Clicking "复制诊断信息" while filtering now exports only the matched devices.
 - Added **MCHOSE wireless keyboard 2.4G protocols** (`MchoseKeyboardProtocol`, strictly VID:PID + collection whitelisted):

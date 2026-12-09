@@ -195,6 +195,9 @@ namespace DeskVolt
     ///    for G87 V2 (3837:201B), G87/K87 (41E4:2001), and G98 Pro (41E4:2004).
     /// 2) M HUB GLW 64-byte read block (command 0x05) for shared 3837:3033
     ///    keyboard receivers (G87 V2 / G75 V2 / K87S / K99 V3).
+    /// 3) M HUB Protocol V2 (0x4D over 0xFF80:0x0001 64-byte Interrupt-OUT,
+    ///    read-only 0x0904 battery / 0x0900 device-info queries) for shared
+    ///    3837:1015 receivers (K87 V3 / G87 V3).
     /// Strictly restricted to verified VID:PID + collection whitelists.
     /// </summary>
     public sealed class MchoseKeyboardProtocol : HidProtocol
@@ -206,6 +209,11 @@ namespace DeskVolt
         private const byte GlwReplyFlag = 0xAA;
         private const byte GlwCmdReadConfig = 0x05;
         private const byte GlwReadSize = 0x38;
+        private const byte V2ReportId = 0x4D;
+        private const byte V2Version = 0x01;
+        private const ushort V2CmdDeviceInfo = 0x0900;
+        private const ushort V2CmdBattery = 0x0904;
+        private static int v2Sequence;
 
         public override string Name { get { return "MCHOSE 键盘 2.4G"; } }
 
@@ -227,15 +235,24 @@ namespace DeskVolt
                  (i.UsagePage == 0x0001 && i.Usage == 0x0000 && i.InterfaceNumber == 1)));
         }
 
+        internal static bool IsV2Target(DeviceGroup group)
+        {
+            if (group == null) return false;
+            if (group.Vid != 0x3837 || group.Pid != 0x1015) return false;
+            return group.Interfaces.Any(i =>
+                i.UsagePage == 0xFF80 && i.Usage == 0x0001 && i.InputLength >= 64 && i.OutputLength >= 64);
+        }
+
         public override bool Matches(DeviceGroup group)
         {
-            return IsReport13Target(group) || IsGlwTarget(group);
+            return IsReport13Target(group) || IsGlwTarget(group) || IsV2Target(group);
         }
 
         public override ProbeResult Probe(DeviceGroup group)
         {
             if (IsReport13Target(group)) return ProbeReport13(group);
             if (IsGlwTarget(group)) return ProbeGlw(group);
+            if (IsV2Target(group)) return ProbeV2(group);
             return null;
         }
 
@@ -297,6 +314,58 @@ namespace DeskVolt
             }
             if (!openedAny) return null;
             return Result(null, false, false, true, "MCHOSE GLW", "接收器在线，键盘休眠或未唤醒");
+        }
+
+        private ProbeResult ProbeV2(DeviceGroup group)
+        {
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == 0xFF80 && i.Usage == 0x0001 && i.InputLength >= 64 && i.OutputLength >= 64);
+            if (iface == null) return null;
+
+            string error;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
+            {
+                if (handle == null) return null;
+                int readLength = Math.Max(64, iface.InputLength);
+                DrainInput(handle, readLength, 2);
+
+                // 1) Read-only QHW battery query (0x0904) over interrupt-OUT
+                byte[] batReq = BuildV2BatteryRequest(iface.OutputLength, NextV2Sequence());
+                if (handle.Write(batReq, 700))
+                {
+                    Thread.Sleep(25);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        byte[] reply = handle.Read(readLength, 200);
+                        if (reply == null) break;
+                        ProbeResult parsed = ParseV2BatteryReply(reply, group);
+                        if (parsed != null && !parsed.Asleep) return parsed;
+                    }
+                }
+
+                // 2) Fallback to read-only DeviceInfo query (0x0900) verified on 3837:1015
+                byte[] infoReq = BuildV2DeviceInfoRequest(iface.OutputLength);
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    if (attempt > 0) Thread.Sleep(120);
+                    if (!handle.Write(infoReq, 700)) continue;
+                    Thread.Sleep(25);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        byte[] reply = handle.Read(readLength, 220);
+                        if (reply == null) break;
+                        ProbeResult parsed = ParseV2DeviceInfoReply(reply, group);
+                        if (parsed != null) return parsed;
+                    }
+                }
+            }
+            return Result(null, false, false, true, "MCHOSE V2", "接收器在线，键盘休眠或未唤醒");
+        }
+
+        private static byte NextV2Sequence()
+        {
+            int next = Interlocked.Increment(ref v2Sequence);
+            return (byte)(((next & 0x7FFFFFFF) % 255) + 1);
         }
 
         private static void DrainInput(HidHandle handle, int length, int maxFrames)
@@ -399,6 +468,213 @@ namespace DeskVolt
                 return Result(null, false, false, true, "MCHOSE GLW", "键盘休眠或未唤醒");
 
             ProbeResult result = Result(percent, charging, percent >= 100, false, "MCHOSE GLW", "2.4G 键盘");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) result.ModelName = group.Name;
+            return result;
+        }
+
+        internal static byte[] BuildV2BatteryRequest(int outputLength, byte seq)
+        {
+            int length = outputLength >= 64 ? outputLength : 64;
+            var packet = new byte[length];
+            packet[0] = V2ReportId;
+            packet[1] = V2Version;
+            packet[2] = 0x03;
+            packet[3] = 0x00;
+            packet[4] = (byte)(V2CmdBattery & 0xFF);
+            packet[5] = (byte)(V2CmdBattery >> 8);
+            packet[6] = 0x00;
+            packet[7] = seq;
+            byte xor = 0;
+            for (int i = 2; i <= 7; i++) xor ^= packet[i];
+            packet[8] = xor;
+            return packet;
+        }
+
+        internal static ProbeResult ParseV2BatteryReply(byte[] buffer, DeviceGroup group)
+        {
+            if (buffer == null || buffer.Length < 10) return null;
+            if (buffer[0] != V2ReportId || buffer[1] != V2Version || buffer[2] != 0x03) return null;
+            if (buffer[3] < 0x02 || buffer[4] != (byte)(V2CmdBattery & 0xFF) || buffer[5] != (byte)(V2CmdBattery >> 8))
+                return null;
+
+            byte state = buffer[8];
+            int percent = buffer[9];
+            if (state > 2 || percent > 100) return null;
+            if (percent == 0 && state == 0)
+                return Result(null, false, false, true, "MCHOSE V2", "键盘休眠或未唤醒");
+
+            bool charging = state == 1;
+            bool full = state == 2 || (!charging && percent >= 100);
+            int? finalPercent = state == 2 ? 100 : (percent > 0 ? (int?)percent : null);
+            if (!finalPercent.HasValue && !charging && !full) return null;
+
+            ProbeResult result = Result(finalPercent, charging, full, false, "MCHOSE V2", "2.4G 键盘");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) result.ModelName = group.Name;
+            return result;
+        }
+
+        internal static byte[] BuildV2DeviceInfoRequest(int outputLength)
+        {
+            int length = outputLength >= 64 ? outputLength : 64;
+            var packet = new byte[length];
+            packet[0] = V2ReportId;
+            packet[1] = V2Version;
+            packet[2] = 0x01;
+            packet[3] = 0x10;
+            packet[4] = (byte)(V2CmdDeviceInfo & 0xFF);
+            packet[5] = (byte)(V2CmdDeviceInfo >> 8);
+            byte xor = 0;
+            for (int i = 2; i <= 23; i++) xor ^= packet[i];
+            packet[24] = xor;
+            return packet;
+        }
+
+        internal static ProbeResult ParseV2DeviceInfoReply(byte[] buffer, DeviceGroup group)
+        {
+            if (buffer == null || buffer.Length < 21) return null;
+            if (buffer[0] != V2ReportId || buffer[4] != (byte)(V2CmdDeviceInfo & 0xFF) || buffer[5] != (byte)(V2CmdDeviceInfo >> 8))
+                return null;
+            int len = buffer[3];
+            if (len < 13 || 8 + len >= buffer.Length) return null;
+
+            ushort vid = (ushort)(buffer[8] | (buffer[9] << 8));
+            if (vid != 0x3837 && vid != 0x3554) return null;
+
+            byte connection = buffer[18];
+            byte charge = buffer[19];
+            int percent = buffer[20];
+            if (percent > 100 || charge > 2) return null;
+            if (connection == 0 || (percent == 0 && charge == 0))
+                return Result(null, false, false, true, "MCHOSE V2", "键盘休眠或未唤醒");
+
+            bool charging = charge == 1;
+            bool full = charge == 2 || (!charging && percent >= 100);
+            int? finalPercent = charge == 2 ? 100 : (percent > 0 ? (int?)percent : null);
+            if (!finalPercent.HasValue && !charging && !full) return null;
+
+            string note = connection == 2 ? "2.4G 键盘" : "有线键盘";
+            ProbeResult result = Result(finalPercent, charging, full, false, "MCHOSE V2", note);
+            if (group != null && !string.IsNullOrEmpty(group.Name)) result.ModelName = group.Name;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Read-only 33-byte Feature Report 0x0C 0x01 0x20 0x00 &lt;seq&gt; battery protocol
+    /// over 0xFF00:0x0001 for shared OEM 2.4G wireless mouse receivers:
+    /// - 248D:5B5F / 248D:5B5E (MECHREVO M510, AULA SC580se, and sibling OEM mice)
+    /// - 248A:5B2F / 248A:5B2E (Delux M800 Pro and sibling OEM mice)
+    /// Does not hardcode a single firmware tag or sensor ID so multi-brand variants
+    /// sharing 248D:5B5F remain supported while rejecting echoed zero-payload frames.
+    /// </summary>
+    public sealed class Feature0C20MouseProtocol : HidProtocol
+    {
+        private const byte ReportId = 0x0C;
+        private const byte CmdStatus = 0x20;
+        private const int PercentIndex = 0x12;
+        private const int ChargeStateIndex = 0x13;
+        private const int AwakeIndex = 0x15;
+        private static int sequence;
+
+        public override string Name { get { return "2.4G Feature HID"; } }
+
+        public override bool Matches(DeviceGroup group)
+        {
+            if (group == null) return false;
+            bool knownId = (group.Vid == 0x248D && (group.Pid == 0x5B5F || group.Pid == 0x5B5E))
+                || (group.Vid == 0x248A && (group.Pid == 0x5B2F || group.Pid == 0x5B2E));
+            if (!knownId) return false;
+            return group.Interfaces.Any(i =>
+                i.UsagePage == 0xFF00 && i.Usage == 0x0001 && i.FeatureLength >= 33);
+        }
+
+        public override ProbeResult Probe(DeviceGroup group)
+        {
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == 0xFF00 && i.Usage == 0x0001 && i.FeatureLength >= 33);
+            if (iface == null) return null;
+
+            int length = Math.Max(33, iface.FeatureLength);
+            string error;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out error) ?? HidHandle.Open(iface.Path, false, out error))
+            {
+                if (handle == null) return null;
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    byte[] request = BuildStatusRequest(length, NextSequence());
+                    if (!handle.SetFeature(request, 700))
+                    {
+                        Thread.Sleep(30);
+                        continue;
+                    }
+                    Thread.Sleep(20);
+                    for (int poll = 0; poll < 5; poll++)
+                    {
+                        var response = new byte[length];
+                        response[0] = ReportId;
+                        if (handle.GetFeature(response, 700))
+                        {
+                            ProbeResult parsed = ParseStatusReply(response, group);
+                            if (parsed != null) return parsed;
+                        }
+                        Thread.Sleep(15);
+                    }
+                }
+            }
+
+            if (group.Known != null && group.Known.Wireless)
+                return Result(null, false, false, true, Name, "接收器在线，鼠标休眠或未唤醒");
+            return null;
+        }
+
+        private static byte NextSequence()
+        {
+            int next = Interlocked.Increment(ref sequence);
+            return (byte)(((next & 0x7FFFFFFF) % 255) + 1);
+        }
+
+        internal static byte[] BuildStatusRequest(int featureLength, byte seq)
+        {
+            int length = featureLength >= 33 ? featureLength : 33;
+            var request = new byte[length];
+            request[0] = ReportId;
+            request[1] = 0x01;
+            request[2] = CmdStatus;
+            request[3] = 0x00;
+            request[4] = seq;
+            return request;
+        }
+
+        internal static ProbeResult ParseStatusReply(byte[] report, DeviceGroup group)
+        {
+            if (report == null || report.Length <= AwakeIndex) return null;
+            if (report[0] != ReportId || report[2] != CmdStatus || report[3] != 0x00) return null;
+
+            // Reject echoed request frames whose payload bytes [5..32] are all zero.
+            bool hasPayload = false;
+            int checkEnd = Math.Min(report.Length, 33);
+            for (int i = 5; i < checkEnd; i++)
+            {
+                if (report[i] != 0) { hasPayload = true; break; }
+            }
+            if (!hasPayload) return null;
+
+            int percent = report[PercentIndex];
+            byte chargeState = report[ChargeStateIndex];
+            if (percent > 100 || chargeState > 2) return null;
+
+            bool isM057 = report[8] == 0x4D && report[9] == 0x30 && report[10] == 0x35 && report[11] == 0x37;
+            bool awake = report[AwakeIndex] != 0;
+            if ((isM057 && !awake && chargeState == 0) || (percent == 0 && chargeState == 0))
+                return Result(null, false, false, true, "2.4G Feature HID", "鼠标休眠或未唤醒");
+
+            bool charging = chargeState == 1;
+            bool full = chargeState == 2 || (!charging && percent >= 100);
+            int? finalPercent = chargeState == 2 ? 100 : (percent > 0 ? (int?)percent : null);
+            if (!finalPercent.HasValue && !charging && !full) return null;
+
+            string note = (group != null && group.Known != null && !group.Known.Wireless) ? "USB 有线" : "2.4G 鼠标";
+            ProbeResult result = Result(finalPercent, charging, full, false, "2.4G Feature HID", note);
             if (group != null && !string.IsNullOrEmpty(group.Name)) result.ModelName = group.Name;
             return result;
         }

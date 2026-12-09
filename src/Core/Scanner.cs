@@ -64,6 +64,11 @@ namespace DeskVolt
 
         public static ScanResult Scan()
         {
+            return Scan(false);
+        }
+
+        public static ScanResult Scan(bool forceBluetoothRefresh)
+        {
             var watch = Stopwatch.StartNew();
             var result = new ScanResult();
 
@@ -161,7 +166,7 @@ namespace DeskVolt
             // 2) Direct BLE GATT Battery Service (0x180F / 0x2A19) fallback
             try
             {
-                List<BluetoothBatteryInfo> gatt = BluetoothGatt.Enumerate(seenContainers);
+                List<BluetoothBatteryInfo> gatt = BluetoothGatt.Enumerate(seenContainers, forceBluetoothRefresh);
                 foreach (BluetoothBatteryInfo info in gatt)
                 {
                     if (!string.IsNullOrEmpty(info.ContainerId) && !seenContainers.Add(info.ContainerId)) continue;
@@ -226,8 +231,9 @@ namespace DeskVolt
             reading.Protocol = string.IsNullOrEmpty(info.Source) ? "Windows 蓝牙电量" : info.Source;
             reading.Percent = info.Percent;
             reading.Updated = DateTime.Now;
+            reading.FromCache = info.FromCache;
             reading.Note = string.Equals(info.Source, "蓝牙 GATT", StringComparison.Ordinal)
-                ? "BLE GATT 0x180F 电池服务"
+                ? (info.FromCache ? "BLE GATT 系统缓存（上次读数）" : "BLE GATT 0x180F 电池服务")
                 : "系统蓝牙电量属性";
             reading.IsBluetooth = true;
             return reading;

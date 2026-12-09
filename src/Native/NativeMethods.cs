@@ -141,6 +141,7 @@ namespace DeskVolt
         public string InstanceId;
         public DeviceKind Kind;
         public string Source;
+        public bool FromCache;
     }
 
     internal static class NativeMethods
@@ -172,6 +173,7 @@ namespace DeskVolt
         public const uint IOCTL_HID_SET_OUTPUT_REPORT = 0x000B0195;
         public const int ERROR_INVALID_FUNCTION = 1;
         public const int ERROR_NOT_SUPPORTED = 50;
+        public const int ERROR_TIMEOUT = 1460;
 
         public static readonly Guid HidInterfaceGuid = new Guid("4D1E55B2-F16F-11CF-88CB-001111000030");
         public static readonly Guid BluetoothClassGuid = new Guid("e0cbf06c-cd8b-4647-bb8a-263b43f0f974");
@@ -363,16 +365,16 @@ namespace DeskVolt
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern IntPtr CreateFileW(string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes, uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
-        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool ReadFile(IntPtr file, [Out] byte[] buffer, int numberOfBytesToRead, out int numberOfBytesRead, ref Overlapped overlapped);
-        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool WriteFile(IntPtr file, [In] byte[] buffer, int numberOfBytesToWrite, out int numberOfBytesWritten, ref Overlapped overlapped);
-        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetOverlappedResult(IntPtr file, ref Overlapped overlapped, out int numberOfBytesTransferred, bool wait);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool ReadFile(IntPtr file, IntPtr buffer, int numberOfBytesToRead, IntPtr numberOfBytesRead, IntPtr overlapped);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool WriteFile(IntPtr file, IntPtr buffer, int numberOfBytesToWrite, IntPtr numberOfBytesWritten, IntPtr overlapped);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetOverlappedResult(IntPtr file, IntPtr overlapped, out int numberOfBytesTransferred, bool wait);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr CreateEventW(IntPtr eventAttributes, bool manualReset, bool initialState, string name);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool ResetEvent(IntPtr eventHandle);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
-        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool CancelIoEx(IntPtr file, ref Overlapped overlapped);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool CancelIoEx(IntPtr file, IntPtr overlapped);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool CloseHandle(IntPtr handle);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool DeviceIoControl(IntPtr device, uint ioControlCode, IntPtr inBuffer, uint inBufferSize, [Out] byte[] outBuffer, uint outBufferSize, out uint bytesReturned, IntPtr overlapped);
-        [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", SetLastError = true)] public static extern bool DeviceIoControlAsync(IntPtr device, uint ioControlCode, byte[] inBuffer, int inBufferSize, byte[] outBuffer, int outBufferSize, out int bytesReturned, ref Overlapped overlapped);
+        [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", SetLastError = true)] public static extern bool DeviceIoControlAsync(IntPtr device, uint ioControlCode, IntPtr inBuffer, int inBufferSize, IntPtr outBuffer, int outBufferSize, IntPtr bytesReturned, IntPtr overlapped);
 
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr hwnd, string subAppName, IntPtr subIdList);
@@ -560,6 +562,8 @@ namespace DeskVolt
 
     public sealed class HidHandle : IDisposable
     {
+        private static readonly int OverlappedSize = Marshal.SizeOf(typeof(NativeMethods.Overlapped));
+        private readonly object ioGate = new object();
         private IntPtr handle;
         private IntPtr readEvent;
         private bool disposed;
@@ -649,57 +653,151 @@ namespace DeskVolt
             return false;
         }
 
+        private bool RunOverlapped(
+            byte[] inBuffer, int inSize,
+            byte[] outBuffer, int outSize,
+            int timeoutMs,
+            Func<IntPtr, IntPtr, IntPtr, bool> issue,
+            out int transferred,
+            out int error)
+        {
+            transferred = 0;
+            error = 0;
+
+            lock (ioGate)
+            {
+                if (disposed) return false;
+                if (inBuffer == null || inSize <= 0) inSize = 0;
+                else if (inSize > inBuffer.Length) inSize = inBuffer.Length;
+                if (outBuffer == null || outSize <= 0) outSize = 0;
+                else if (outSize > outBuffer.Length) outSize = outBuffer.Length;
+
+                GCHandle inPin = default(GCHandle);
+                GCHandle outPin = default(GCHandle);
+                bool hasInPin = false;
+                bool hasOutPin = false;
+                IntPtr ovPtr = IntPtr.Zero;
+                bool pending = false;
+                bool kernelDone = true;
+
+                try
+                {
+                    IntPtr inPtr = IntPtr.Zero;
+                    IntPtr outPtr = IntPtr.Zero;
+                    if (inSize > 0)
+                    {
+                        inPin = GCHandle.Alloc(inBuffer, GCHandleType.Pinned);
+                        hasInPin = true;
+                        inPtr = inPin.AddrOfPinnedObject();
+                    }
+                    if (outSize > 0)
+                    {
+                        if (object.ReferenceEquals(inBuffer, outBuffer) && hasInPin)
+                        {
+                            outPtr = inPtr;
+                        }
+                        else
+                        {
+                            outPin = GCHandle.Alloc(outBuffer, GCHandleType.Pinned);
+                            hasOutPin = true;
+                            outPtr = outPin.AddrOfPinnedObject();
+                        }
+                    }
+
+                    ovPtr = Marshal.AllocHGlobal(OverlappedSize);
+                    var ov = new NativeMethods.Overlapped();
+                    ov.hEvent = readEvent;
+                    Marshal.StructureToPtr(ov, ovPtr, false);
+                    NativeMethods.ResetEvent(readEvent);
+
+                    bool ok = issue(inPtr, outPtr, ovPtr);
+                    if (ok)
+                    {
+                        if (!NativeMethods.GetOverlappedResult(handle, ovPtr, out transferred, true))
+                        {
+                            error = Marshal.GetLastWin32Error();
+                            return false;
+                        }
+                        return true;
+                    }
+
+                    int e = Marshal.GetLastWin32Error();
+                    if (e != NativeMethods.ERROR_IO_PENDING)
+                    {
+                        error = e;
+                        return false;
+                    }
+
+                    pending = true;
+                    kernelDone = false;
+
+                    uint wait = NativeMethods.WaitForSingleObject(readEvent, (uint)Math.Max(1, timeoutMs));
+                    if (wait != NativeMethods.WAIT_OBJECT_0)
+                    {
+                        NativeMethods.CancelIoEx(handle, ovPtr);
+                        int ignored;
+                        NativeMethods.GetOverlappedResult(handle, ovPtr, out ignored, true);
+                        kernelDone = true;
+                        error = NativeMethods.ERROR_TIMEOUT;
+                        return false;
+                    }
+
+                    bool completed = NativeMethods.GetOverlappedResult(handle, ovPtr, out transferred, true);
+                    kernelDone = true;
+                    if (!completed)
+                    {
+                        error = Marshal.GetLastWin32Error();
+                        return false;
+                    }
+                    return true;
+                }
+                finally
+                {
+                    if (pending && !kernelDone && ovPtr != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            NativeMethods.CancelIoEx(handle, ovPtr);
+                            int ignored;
+                            NativeMethods.GetOverlappedResult(handle, ovPtr, out ignored, true);
+                            kernelDone = true;
+                        }
+                        catch { }
+                    }
+
+                    // Only unpin and free once Windows has confirmed the IRP is no longer in flight.
+                    if (kernelDone)
+                    {
+                        if (hasInPin) inPin.Free();
+                        if (hasOutPin) outPin.Free();
+                        if (ovPtr != IntPtr.Zero) Marshal.FreeHGlobal(ovPtr);
+                    }
+                }
+            }
+        }
+
         private bool Ioctl(uint code, byte[] inBuffer, int inSize, byte[] outBuffer, int outSize, int timeoutMs, out int error)
         {
-            error = 0;
-            var ov = new NativeMethods.Overlapped();
-            ov.hEvent = readEvent;
-            NativeMethods.ResetEvent(readEvent);
             int bytes;
-            bool ok = NativeMethods.DeviceIoControlAsync(handle, code, inBuffer, inSize, outBuffer, outSize, out bytes, ref ov);
-            if (ok) return true;
-            error = Marshal.GetLastWin32Error();
-            if (error != NativeMethods.ERROR_IO_PENDING) return false;
-
-            uint wait = NativeMethods.WaitForSingleObject(readEvent, (uint)Math.Max(1, timeoutMs));
-            if (wait != NativeMethods.WAIT_OBJECT_0)
-            {
-                NativeMethods.CancelIoEx(handle, ref ov);
-                int ignored;
-                NativeMethods.GetOverlappedResult(handle, ref ov, out ignored, true);
-                error = 1460;
-                return false;
-            }
-            if (!NativeMethods.GetOverlappedResult(handle, ref ov, out bytes, false))
-            {
-                error = Marshal.GetLastWin32Error();
-                return false;
-            }
-            return true;
+            int safeIn = inBuffer != null ? Math.Min(inSize, inBuffer.Length) : 0;
+            int safeOut = outBuffer != null ? Math.Min(outSize, outBuffer.Length) : 0;
+            return RunOverlapped(inBuffer, safeIn, outBuffer, safeOut, timeoutMs,
+                (inPtr, outPtr, ovPtr) => NativeMethods.DeviceIoControlAsync(
+                    handle, code, inPtr, safeIn, outPtr, safeOut, IntPtr.Zero, ovPtr),
+                out bytes, out error);
         }
 
         public byte[] Read(int length, int timeoutMs)
         {
             if (disposed || length <= 0) return null;
             var buffer = new byte[length];
-            var ov = new NativeMethods.Overlapped();
-            ov.hEvent = readEvent;
-            NativeMethods.ResetEvent(readEvent);
             int read;
-            bool ok = NativeMethods.ReadFile(handle, buffer, length, out read, ref ov);
-            if (!ok)
+            int error;
+            if (!RunOverlapped(null, 0, buffer, length, timeoutMs,
+                (inPtr, outPtr, ovPtr) => NativeMethods.ReadFile(handle, outPtr, length, IntPtr.Zero, ovPtr),
+                out read, out error))
             {
-                int e = Marshal.GetLastWin32Error();
-                if (e != NativeMethods.ERROR_IO_PENDING) return null;
-                uint wait = NativeMethods.WaitForSingleObject(readEvent, (uint)Math.Max(1, timeoutMs));
-                if (wait != NativeMethods.WAIT_OBJECT_0)
-                {
-                    NativeMethods.CancelIoEx(handle, ref ov);
-                    int ignored;
-                    NativeMethods.GetOverlappedResult(handle, ref ov, out ignored, true);
-                    return null;
-                }
-                if (!NativeMethods.GetOverlappedResult(handle, ref ov, out read, false)) return null;
+                return null;
             }
             if (read <= 0) return null;
             if (read == length) return buffer;
@@ -711,33 +809,29 @@ namespace DeskVolt
         public bool Write(byte[] buffer, int timeoutMs)
         {
             if (disposed || buffer == null || buffer.Length == 0) return false;
-            var ov = new NativeMethods.Overlapped();
-            ov.hEvent = readEvent;
-            NativeMethods.ResetEvent(readEvent);
+            int length = buffer.Length;
             int written;
-            bool ok = NativeMethods.WriteFile(handle, buffer, buffer.Length, out written, ref ov);
-            if (ok) return written > 0;
-            int e = Marshal.GetLastWin32Error();
-            if (e != NativeMethods.ERROR_IO_PENDING) return false;
-            uint wait = NativeMethods.WaitForSingleObject(readEvent, (uint)Math.Max(1, timeoutMs));
-            if (wait != NativeMethods.WAIT_OBJECT_0)
+            int error;
+            if (!RunOverlapped(buffer, length, null, 0, timeoutMs,
+                (inPtr, outPtr, ovPtr) => NativeMethods.WriteFile(handle, inPtr, length, IntPtr.Zero, ovPtr),
+                out written, out error))
             {
-                NativeMethods.CancelIoEx(handle, ref ov);
-                int ignored;
-                NativeMethods.GetOverlappedResult(handle, ref ov, out ignored, true);
                 return false;
             }
-            return NativeMethods.GetOverlappedResult(handle, ref ov, out written, false) && written > 0;
+            return written > 0;
         }
 
         public void Dispose()
         {
-            if (disposed) return;
-            disposed = true;
-            if (handle != IntPtr.Zero && handle != new IntPtr(-1)) NativeMethods.CloseHandle(handle);
-            if (readEvent != IntPtr.Zero) NativeMethods.CloseHandle(readEvent);
-            handle = IntPtr.Zero;
-            readEvent = IntPtr.Zero;
+            lock (ioGate)
+            {
+                if (disposed) return;
+                disposed = true;
+                if (handle != IntPtr.Zero && handle != new IntPtr(-1)) NativeMethods.CloseHandle(handle);
+                if (readEvent != IntPtr.Zero) NativeMethods.CloseHandle(readEvent);
+                handle = IntPtr.Zero;
+                readEvent = IntPtr.Zero;
+            }
         }
     }
 

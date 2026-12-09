@@ -69,6 +69,17 @@ namespace DeskVolt
                     }
                     return;
                 }
+                if (reading.FromCache)
+                {
+                    CachedBattery cached;
+                    if (Entries.TryGetValue(reading.Id, out cached))
+                    {
+                        if (!reading.Percent.HasValue) reading.Percent = cached.Percent;
+                        if (reading.Percent.HasValue && reading.Percent.Value == cached.Percent)
+                            reading.Updated = cached.Updated;
+                    }
+                    return;
+                }
                 if (reading.Percent.HasValue)
                 {
                     DateTime updated = reading.Updated == DateTime.MinValue ? DateTime.Now : reading.Updated;
@@ -128,7 +139,7 @@ namespace DeskVolt
                             (value.Charging ? "1" : "0") + "\t" + (value.Full ? "1" : "0") + "\t" +
                             value.Updated.ToBinary().ToString(CultureInfo.InvariantCulture));
                     }
-                    File.WriteAllLines(FilePath, lines, Encoding.UTF8);
+                    AtomicFile.WriteAllLines(FilePath, lines, Encoding.UTF8);
                     dirty = false;
                     timestampDirty = false;
                     lastSavedUtc = DateTime.UtcNow;

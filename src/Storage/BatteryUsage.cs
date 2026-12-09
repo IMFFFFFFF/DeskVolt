@@ -65,6 +65,7 @@ namespace DeskVolt
         private readonly Dictionary<string, DeviceModel> models =
             new Dictionary<string, DeviceModel>(StringComparer.OrdinalIgnoreCase);
         private DateTime lastSegmentSaveUtc = DateTime.MinValue;
+        private bool pendingSave;
 
         public BatteryUsageStore(string path)
         {
@@ -189,11 +190,19 @@ namespace DeskVolt
                     }
                 }
 
-                if (dirty || percentDropped || (segmentChanged && (lastSegmentSaveUtc == DateTime.MinValue || Math.Abs((nowUtc - lastSegmentSaveUtc).TotalSeconds) >= SegmentSaveInterval.TotalSeconds)))
+                if (dirty || percentDropped || segmentChanged) pendingSave = true;
+                if (dirty || percentDropped || (pendingSave && (lastSegmentSaveUtc == DateTime.MinValue || Math.Abs((nowUtc - lastSegmentSaveUtc).TotalSeconds) >= SegmentSaveInterval.TotalSeconds)))
                 {
-                    SaveLocked();
-                    lastSegmentSaveUtc = nowUtc;
+                    if (SaveLocked()) lastSegmentSaveUtc = nowUtc;
                 }
+            }
+        }
+
+        public void Flush()
+        {
+            lock (gate)
+            {
+                if (pendingSave) SaveLocked();
             }
         }
 
@@ -480,13 +489,11 @@ namespace DeskVolt
             model.UpdatedUtc = nowUtc;
         }
 
-        private void SaveLocked()
+        private bool SaveLocked()
         {
-            if (string.IsNullOrEmpty(path)) return;
+            if (string.IsNullOrEmpty(path)) return false;
             try
             {
-                string dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 var lines = new List<string>();
                 lines.Add("# DeskVolt battery-usage v2");
                 foreach (KeyValuePair<string, DeviceModel> pair in models)
@@ -516,12 +523,11 @@ namespace DeskVolt
                         (s.Paused ? "1" : "0") + "\t" +
                         s.PausedAtUtc.Ticks.ToString(CultureInfo.InvariantCulture));
                 }
-                string temp = path + ".tmp";
-                File.WriteAllLines(temp, lines, Encoding.UTF8);
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                AtomicFile.WriteAllLines(path, lines, Encoding.UTF8);
+                pendingSave = false;
+                return true;
             }
-            catch (Exception ex) { Log.Debug("Battery usage save failed: " + ex.Message); }
+            catch (Exception ex) { Log.Debug("Battery usage save failed: " + ex.Message); return false; }
         }
 
         private void Load()

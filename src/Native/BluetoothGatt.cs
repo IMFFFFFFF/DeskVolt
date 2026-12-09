@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace DeskVolt
@@ -12,9 +13,25 @@ namespace DeskVolt
     /// </summary>
     public static class BluetoothGatt
     {
-        private const uint BluetoothGattFlagForceReadFromCache = 0x00000002;
+        internal const uint BluetoothGattFlagNone = 0x00000000;
+        internal const uint BluetoothGattFlagForceReadFromDevice = 0x00000004;
+        internal const uint BluetoothGattFlagForceReadFromCache = 0x00000008;
         private const int ErrorMoreDataHResult = unchecked((int)0x800700EA);
+        private const int LiveReadTimeoutMs = 1500;
+        private static readonly TimeSpan BackgroundDeviceRefreshInterval = TimeSpan.FromMinutes(5);
+        private static readonly TimeSpan FailedDeviceBackoff = TimeSpan.FromMinutes(3);
         private static readonly Guid BleDeviceInterfaceGuid = new Guid("781AEE18-7733-4CE4-ADD0-91F41C67B592");
+
+        private sealed class DeviceReadState
+        {
+            public DateTime LastAttemptUtc;
+            public bool LastLiveSucceeded;
+            public int InFlight;
+        }
+
+        private static readonly object StateGate = new object();
+        private static readonly Dictionary<string, DeviceReadState> ReadStates =
+            new Dictionary<string, DeviceReadState>(StringComparer.OrdinalIgnoreCase);
 
         [StructLayout(LayoutKind.Explicit, Size = 20)]
         private struct BthLeUuid
@@ -71,6 +88,11 @@ namespace DeskVolt
 
         public static List<BluetoothBatteryInfo> Enumerate(HashSet<string> skipContainers)
         {
+            return Enumerate(skipContainers, false);
+        }
+
+        public static List<BluetoothBatteryInfo> Enumerate(HashSet<string> skipContainers, bool forceRefresh)
+        {
             var result = new List<BluetoothBatteryInfo>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -120,7 +142,8 @@ namespace DeskVolt
                     string dedupKey = string.IsNullOrEmpty(container) ? (string.IsNullOrEmpty(instance) ? path : instance) : container;
                     if (!seen.Add(dedupKey)) continue;
 
-                    int? percent = ReadBatteryPercent(path);
+                    bool fromCache;
+                    int? percent = ReadBatteryPercent(path, dedupKey, forceRefresh, out fromCache);
                     if (!percent.HasValue) continue;
 
                     string name = HidEnumerator.ReadStringProperty(set, ref devInfo, NativeMethods.KeyFriendlyName, propBuf);
@@ -133,6 +156,7 @@ namespace DeskVolt
                     info.InstanceId = string.IsNullOrEmpty(instance) ? path : instance;
                     info.Kind = L10n.KindFromName(name);
                     info.Source = "蓝牙 GATT";
+                    info.FromCache = fromCache;
                     result.Add(info);
                 }
             }
@@ -150,7 +174,136 @@ namespace DeskVolt
             return result;
         }
 
-        private static int? ReadBatteryPercent(string devicePath)
+        internal static bool ShouldAttemptLiveRead(bool forceRefresh, DateTime? lastAttemptUtc, bool lastLiveSucceeded, DateTime nowUtc)
+        {
+            if (forceRefresh || !lastAttemptUtc.HasValue) return true;
+            TimeSpan elapsed = nowUtc - lastAttemptUtc.Value;
+            if (elapsed < TimeSpan.Zero) return true;
+            TimeSpan interval = lastLiveSucceeded ? BackgroundDeviceRefreshInterval : FailedDeviceBackoff;
+            return elapsed >= interval;
+        }
+
+        internal static int? ResolveGattRead(Func<int?> readDevice, Func<int?> readCache, bool tryDevice, bool treatCacheAsFresh, out bool fromCache)
+        {
+            fromCache = false;
+            if (tryDevice && readDevice != null)
+            {
+                int? live = readDevice();
+                if (live.HasValue)
+                {
+                    fromCache = false;
+                    return live;
+                }
+                treatCacheAsFresh = false;
+            }
+            if (readCache != null)
+            {
+                int? cached = readCache();
+                if (cached.HasValue)
+                {
+                    fromCache = !treatCacheAsFresh;
+                    return cached;
+                }
+            }
+            return null;
+        }
+
+        private static DeviceReadState GetReadState(string dedupKey)
+        {
+            lock (StateGate)
+            {
+                DeviceReadState state;
+                if (!ReadStates.TryGetValue(dedupKey, out state))
+                {
+                    state = new DeviceReadState();
+                    ReadStates[dedupKey] = state;
+                }
+                return state;
+            }
+        }
+
+        private static int? ReadBatteryPercent(string devicePath, string dedupKey, bool forceRefresh, out bool fromCache)
+        {
+            DeviceReadState state = GetReadState(dedupKey);
+            DateTime nowUtc = DateTime.UtcNow;
+            DateTime? lastAttempt;
+            bool lastSucceeded;
+            lock (StateGate)
+            {
+                lastAttempt = state.LastAttemptUtc == DateTime.MinValue ? (DateTime?)null : state.LastAttemptUtc;
+                lastSucceeded = state.LastLiveSucceeded;
+            }
+
+            bool tryDevice = ShouldAttemptLiveRead(forceRefresh, lastAttempt, lastSucceeded, nowUtc) &&
+                Interlocked.CompareExchange(ref state.InFlight, 0, 0) == 0;
+            bool recentLiveFresh = !tryDevice && lastSucceeded && lastAttempt.HasValue;
+
+            return ResolveGattRead(
+                () => TryReadLiveWithTimeout(devicePath, state),
+                () => ReadBatteryPercentDirect(devicePath, BluetoothGattFlagForceReadFromCache),
+                tryDevice,
+                recentLiveFresh,
+                out fromCache);
+        }
+
+        private static int? TryReadLiveWithTimeout(string devicePath, DeviceReadState state)
+        {
+            if (Interlocked.CompareExchange(ref state.InFlight, 1, 0) != 0) return null;
+            lock (StateGate) { state.LastAttemptUtc = DateTime.UtcNow; }
+
+            var sync = new object();
+            bool completed = false;
+            int? result = null;
+            var worker = new Thread(() =>
+            {
+                int? value = null;
+                try
+                {
+                    value = ReadBatteryPercentDirect(devicePath, BluetoothGattFlagForceReadFromDevice);
+                }
+                catch { }
+                finally
+                {
+                    lock (StateGate) { state.LastLiveSucceeded = value.HasValue; }
+                    Interlocked.Exchange(ref state.InFlight, 0);
+                    lock (sync)
+                    {
+                        result = value;
+                        completed = true;
+                        Monitor.PulseAll(sync);
+                    }
+                }
+            });
+            worker.IsBackground = true;
+            worker.Name = "DeskVolt-GattLive";
+            try
+            {
+                worker.Start();
+            }
+            catch
+            {
+                Interlocked.Exchange(ref state.InFlight, 0);
+                return null;
+            }
+
+            bool finished;
+            int? output;
+            lock (sync)
+            {
+                if (!completed) Monitor.Wait(sync, LiveReadTimeoutMs);
+                finished = completed;
+                output = result;
+            }
+
+            if (!finished)
+            {
+                lock (StateGate) { state.LastLiveSucceeded = false; }
+                return null;
+            }
+            return output;
+        }
+
+        private static int? ReadBatteryPercentDirect(string devicePath, uint readFlag)
         {
             IntPtr handle = NativeMethods.CreateFileW(
                 devicePath,
@@ -165,18 +318,18 @@ namespace DeskVolt
             try
             {
                 ushort count;
-                int hr = BluetoothGATTGetServices(handle, 0, null, out count, 0);
+                int hr = BluetoothGATTGetServices(handle, 0, null, out count, BluetoothGattFlagNone);
                 if (hr != ErrorMoreDataHResult || count == 0 || count > 128) return null;
 
                 var services = new BthLeGattService[count];
-                hr = BluetoothGATTGetServices(handle, count, services, out count, 0);
+                hr = BluetoothGATTGetServices(handle, count, services, out count, BluetoothGattFlagNone);
                 if (hr < 0) return null;
 
                 for (int i = 0; i < count; i++)
                 {
                     if (!services[i].ServiceUuid.Matches(0x180F)) continue;
                     BthLeGattService service = services[i];
-                    int? value = ReadServiceBattery(handle, ref service);
+                    int? value = ReadServiceBattery(handle, ref service, readFlag);
                     if (value.HasValue) return value;
                 }
                 return null;
@@ -191,14 +344,14 @@ namespace DeskVolt
             }
         }
 
-        private static int? ReadServiceBattery(IntPtr handle, ref BthLeGattService service)
+        private static int? ReadServiceBattery(IntPtr handle, ref BthLeGattService service, uint readFlag)
         {
             ushort count;
-            int hr = BluetoothGATTGetCharacteristics(handle, ref service, 0, null, out count, 0);
+            int hr = BluetoothGATTGetCharacteristics(handle, ref service, 0, null, out count, BluetoothGattFlagNone);
             if (hr != ErrorMoreDataHResult || count == 0 || count > 128) return null;
 
             var chars = new BthLeGattCharacteristic[count];
-            hr = BluetoothGATTGetCharacteristics(handle, ref service, count, chars, out count, 0);
+            hr = BluetoothGATTGetCharacteristics(handle, ref service, count, chars, out count, BluetoothGattFlagNone);
             if (hr < 0) return null;
 
             for (int i = 0; i < count; i++)
@@ -207,14 +360,10 @@ namespace DeskVolt
                 BthLeGattCharacteristic ch = chars[i];
                 var buffer = new byte[16];
                 ushort actual;
-                if (BluetoothGATTGetCharacteristicValue(handle, ref ch, (uint)buffer.Length, buffer, out actual, BluetoothGattFlagForceReadFromCache) >= 0)
+                if (BluetoothGATTGetCharacteristicValue(handle, ref ch, (uint)buffer.Length, buffer, out actual, readFlag) >= 0)
                 {
-                    int? cached = ParseGattBatteryValue(buffer, actual);
-                    if (cached.HasValue) return cached;
-                }
-                if (BluetoothGATTGetCharacteristicValue(handle, ref ch, (uint)buffer.Length, buffer, out actual, 0) >= 0)
-                {
-                    return ParseGattBatteryValue(buffer, actual);
+                    int? parsed = ParseGattBatteryValue(buffer, actual);
+                    if (parsed.HasValue) return parsed;
                 }
             }
             return null;

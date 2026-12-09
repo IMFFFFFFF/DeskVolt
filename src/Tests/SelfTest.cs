@@ -184,10 +184,141 @@ namespace DeskVolt
                 g87Report13Group.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x201B, UsagePage = 0xFF02, Usage = 0x0002, OutputLength = 20 });
                 var g87GlwGroup = new DeviceGroup();
                 g87GlwGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x3033, UsagePage = 0xFF31, Usage = 0x0074, OutputLength = 65 });
+                var k87V3Group = new DeviceGroup();
+                k87V3Group.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x1015, UsagePage = 0xFF80, Usage = 0x0001, InputLength = 64, OutputLength = 64 });
+                var k87V3WrongPage = new DeviceGroup();
+                k87V3WrongPage.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x1015, UsagePage = 0xFF70, Usage = 0x0071, InputLength = 65, OutputLength = 65 });
                 var unknown3837Group = new DeviceGroup();
                 unknown3837Group.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x9999, UsagePage = 0xFF02, Usage = 0x0002, OutputLength = 65 });
                 check("mchose kb whitelist matches verified targets and rejects unknown 3837 PIDs",
-                    kbProto.Matches(g87Report13Group) && kbProto.Matches(g87GlwGroup) && !kbProto.Matches(unknown3837Group));
+                    kbProto.Matches(g87Report13Group) && kbProto.Matches(g87GlwGroup) &&
+                    kbProto.Matches(k87V3Group) && !kbProto.Matches(k87V3WrongPage) && !kbProto.Matches(unknown3837Group));
+
+                // MCHOSE Protocol V2 (0x4D over 0xFF80:0x0001 for 3837:1015 K87 V3 / G87 V3)
+                byte[] v2BatReq = MchoseKeyboardProtocol.BuildV2BatteryRequest(64, 5);
+                check("mchose kb v2 0904 battery request frame and xor checksum",
+                    v2BatReq.Length == 64 && v2BatReq[0] == 0x4D && v2BatReq[1] == 0x01 && v2BatReq[2] == 0x03 &&
+                    v2BatReq[4] == 0x04 && v2BatReq[5] == 0x09 && v2BatReq[7] == 0x05 && v2BatReq[8] == 0x0B);
+
+                byte[] v2Bat67 = new byte[64];
+                v2Bat67[0] = 0x4D; v2Bat67[1] = 0x01; v2Bat67[2] = 0x03; v2Bat67[3] = 0x02;
+                v2Bat67[4] = 0x04; v2Bat67[5] = 0x09; v2Bat67[7] = 0x05; v2Bat67[8] = 0x00; v2Bat67[9] = 67;
+                ProbeResult v2Res67 = MchoseKeyboardProtocol.ParseV2BatteryReply(v2Bat67, null);
+                check("mchose kb v2 0904 parses 67% discharging", v2Res67 != null && v2Res67.Percent == 67 && !v2Res67.Charging && !v2Res67.Full);
+
+                byte[] v2BatChg = new byte[64];
+                v2BatChg[0] = 0x4D; v2BatChg[1] = 0x01; v2BatChg[2] = 0x03; v2BatChg[3] = 0x02;
+                v2BatChg[4] = 0x04; v2BatChg[5] = 0x09; v2BatChg[8] = 0x01; v2BatChg[9] = 45;
+                ProbeResult v2ResChg = MchoseKeyboardProtocol.ParseV2BatteryReply(v2BatChg, null);
+                check("mchose kb v2 0904 parses 45% charging", v2ResChg != null && v2ResChg.Percent == 45 && v2ResChg.Charging && !v2ResChg.Full);
+
+                byte[] v2BatFull = new byte[64];
+                v2BatFull[0] = 0x4D; v2BatFull[1] = 0x01; v2BatFull[2] = 0x03; v2BatFull[3] = 0x02;
+                v2BatFull[4] = 0x04; v2BatFull[5] = 0x09; v2BatFull[8] = 0x02; v2BatFull[9] = 99;
+                ProbeResult v2ResFull = MchoseKeyboardProtocol.ParseV2BatteryReply(v2BatFull, null);
+                check("mchose kb v2 0904 parses state 2 as 100% full", v2ResFull != null && v2ResFull.Percent == 100 && v2ResFull.Full && !v2ResFull.Charging);
+
+                byte[] v2BatAsleep = new byte[64];
+                v2BatAsleep[0] = 0x4D; v2BatAsleep[1] = 0x01; v2BatAsleep[2] = 0x03; v2BatAsleep[3] = 0x02;
+                v2BatAsleep[4] = 0x04; v2BatAsleep[5] = 0x09; v2BatAsleep[8] = 0x00; v2BatAsleep[9] = 0x00;
+                ProbeResult v2ResAsleep = MchoseKeyboardProtocol.ParseV2BatteryReply(v2BatAsleep, null);
+                check("mchose kb v2 0904 treats 0% non-charging as asleep", v2ResAsleep != null && v2ResAsleep.Asleep);
+
+                byte[] v2BatBad = new byte[64];
+                v2BatBad[0] = 0x4D; v2BatBad[1] = 0x01; v2BatBad[2] = 0x03; v2BatBad[3] = 0x02;
+                v2BatBad[4] = 0x04; v2BatBad[5] = 0x09; v2BatBad[8] = 0x03; v2BatBad[9] = 50;
+                check("mchose kb v2 0904 rejects invalid charge state", MchoseKeyboardProtocol.ParseV2BatteryReply(v2BatBad, null) == null);
+
+                byte[] v2InfoReq = MchoseKeyboardProtocol.BuildV2DeviceInfoRequest(64);
+                check("mchose kb v2 0900 device info request frame and xor checksum",
+                    v2InfoReq.Length == 64 && v2InfoReq[0] == 0x4D && v2InfoReq[1] == 0x01 &&
+                    v2InfoReq[2] == 0x01 && v2InfoReq[3] == 0x10 && v2InfoReq[4] == 0x00 && v2InfoReq[5] == 0x09 && v2InfoReq[24] == 0x18);
+
+                byte[] v2Info93 = new byte[64];
+                v2Info93[0] = 0x4D; v2Info93[1] = 0x01; v2Info93[2] = 0x01; v2Info93[3] = 0x14;
+                v2Info93[4] = 0x00; v2Info93[5] = 0x09; v2Info93[8] = 0x37; v2Info93[9] = 0x38;
+                v2Info93[10] = 0x29; v2Info93[11] = 0x20; v2Info93[18] = 0x02; v2Info93[19] = 0x00; v2Info93[20] = 0x5D;
+                ProbeResult v2InfoRes = MchoseKeyboardProtocol.ParseV2DeviceInfoReply(v2Info93, null);
+                check("mchose kb v2 0900 parses captured 93% 2.4G reply",
+                    v2InfoRes != null && v2InfoRes.Percent == 93 && !v2InfoRes.Charging && !v2InfoRes.Asleep);
+
+                byte[] v2InfoAsleep = (byte[])v2Info93.Clone();
+                v2InfoAsleep[18] = 0x00;
+                ProbeResult v2InfoAsleepRes = MchoseKeyboardProtocol.ParseV2DeviceInfoReply(v2InfoAsleep, null);
+                check("mchose kb v2 0900 treats connection 0 as asleep",
+                    v2InfoAsleepRes != null && v2InfoAsleepRes.Asleep && !v2InfoAsleepRes.Percent.HasValue);
+
+                byte[] v2InfoBadVid = (byte[])v2Info93.Clone();
+                v2InfoBadVid[8] = 0xFF; v2InfoBadVid[9] = 0xFF;
+                check("mchose kb v2 0900 rejects unready/unknown VID", MchoseKeyboardProtocol.ParseV2DeviceInfoReply(v2InfoBadVid, null) == null);
+
+                check("k87 v3 keeps product name and falls back when generic",
+                    L10n.DisplayName(0x3837, 0x1015, "MCHOSE K87 V3 2.4G") == "MCHOSE K87 V3 2.4G" &&
+                    L10n.DisplayName(0x3837, 0x1015, "USB Receiver") == "MCHOSE K87 / G87 V3");
+
+                // Shared OEM Feature 0x0C 0x01 0x20 0x00 mouse protocol (248D:5B5F M510 / SC580se & 248A:5B2F)
+                byte[] f0cReq = Feature0C20MouseProtocol.BuildStatusRequest(33, 7);
+                check("feature 0c20 mouse request frame",
+                    f0cReq.Length == 33 && f0cReq[0] == 0x0C && f0cReq[1] == 0x01 && f0cReq[2] == 0x20 && f0cReq[3] == 0x00 && f0cReq[4] == 0x07);
+
+                check("feature 0c20 mouse rejects echoed zero-payload request",
+                    Feature0C20MouseProtocol.ParseStatusReply(f0cReq, null) == null);
+
+                byte[] f0cM057Awake = new byte[33];
+                f0cM057Awake[0] = 0x0C; f0cM057Awake[1] = 0x01; f0cM057Awake[2] = 0x20; f0cM057Awake[3] = 0x00;
+                f0cM057Awake[8] = 0x4D; f0cM057Awake[9] = 0x30; f0cM057Awake[10] = 0x35; f0cM057Awake[11] = 0x37;
+                f0cM057Awake[0x0F] = 0x25; f0cM057Awake[0x12] = 82; f0cM057Awake[0x13] = 0; f0cM057Awake[0x15] = 1;
+                ProbeResult f0cRes82 = Feature0C20MouseProtocol.ParseStatusReply(f0cM057Awake, null);
+                check("feature 0c20 mouse parses M057 82% awake",
+                    f0cRes82 != null && f0cRes82.Percent == 82 && !f0cRes82.Charging && !f0cRes82.Asleep);
+
+                byte[] f0cM057Asleep = (byte[])f0cM057Awake.Clone();
+                f0cM057Asleep[0x15] = 0;
+                ProbeResult f0cResAsleep = Feature0C20MouseProtocol.ParseStatusReply(f0cM057Asleep, null);
+                check("feature 0c20 mouse treats M057 awake=0 non-charging as asleep",
+                    f0cResAsleep != null && f0cResAsleep.Asleep);
+
+                byte[] f0cM510Generic = new byte[33];
+                f0cM510Generic[0] = 0x0C; f0cM510Generic[1] = 0x01; f0cM510Generic[2] = 0x20; f0cM510Generic[3] = 0x00;
+                f0cM510Generic[8] = 0x4D; f0cM510Generic[9] = 0x35; f0cM510Generic[10] = 0x31; f0cM510Generic[11] = 0x30;
+                f0cM510Generic[0x0F] = 0x12; f0cM510Generic[0x12] = 74; f0cM510Generic[0x13] = 0; f0cM510Generic[0x15] = 0;
+                ProbeResult f0cResM510 = Feature0C20MouseProtocol.ParseStatusReply(f0cM510Generic, null);
+                check("feature 0c20 mouse parses non-M057 sibling firmware (e.g. M510) without sensor hardcoding",
+                    f0cResM510 != null && f0cResM510.Percent == 74 && !f0cResM510.Charging && !f0cResM510.Asleep);
+
+                byte[] f0cCharging = (byte[])f0cM510Generic.Clone();
+                f0cCharging[0x12] = 60; f0cCharging[0x13] = 1;
+                ProbeResult f0cResChg = Feature0C20MouseProtocol.ParseStatusReply(f0cCharging, null);
+                check("feature 0c20 mouse parses charging state",
+                    f0cResChg != null && f0cResChg.Percent == 60 && f0cResChg.Charging && !f0cResChg.Full);
+
+                byte[] f0cFull = (byte[])f0cM510Generic.Clone();
+                f0cFull[0x12] = 98; f0cFull[0x13] = 2;
+                ProbeResult f0cResFull = Feature0C20MouseProtocol.ParseStatusReply(f0cFull, null);
+                check("feature 0c20 mouse parses full state as 100%",
+                    f0cResFull != null && f0cResFull.Percent == 100 && f0cResFull.Full && !f0cResFull.Charging);
+
+                byte[] f0cBad = (byte[])f0cM510Generic.Clone();
+                f0cBad[0x12] = 105;
+                check("feature 0c20 mouse rejects out-of-range percent",
+                    Feature0C20MouseProtocol.ParseStatusReply(f0cBad, null) == null);
+
+                var f0cProto = new Feature0C20MouseProtocol();
+                var m510Group = new DeviceGroup();
+                m510Group.Interfaces.Add(new HidInterfaceInfo { Vid = 0x248D, Pid = 0x5B5F, UsagePage = 0xFF00, Usage = 0x0001, FeatureLength = 33 });
+                var deluxGroup = new DeviceGroup();
+                deluxGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x248A, Pid = 0x5B2F, UsagePage = 0xFF00, Usage = 0x0001, FeatureLength = 33 });
+                var shortFeatGroup = new DeviceGroup();
+                shortFeatGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x248D, Pid = 0x5B5F, UsagePage = 0xFF00, Usage = 0x0001, FeatureLength = 16 });
+                var unknown248dGroup = new DeviceGroup();
+                unknown248dGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x248D, Pid = 0x9999, UsagePage = 0xFF00, Usage = 0x0001, FeatureLength = 33 });
+                check("feature 0c20 mouse whitelist matches 248D:5B5F and 248A:5B2F only",
+                    f0cProto.Matches(m510Group) && f0cProto.Matches(deluxGroup) &&
+                    !f0cProto.Matches(shortFeatGroup) && !f0cProto.Matches(unknown248dGroup));
+
+                check("hyphenated Wireless-Receiver treated as generic and falls back to 2.4G mouse",
+                    L10n.IsGenericName("Wireless-Receiver") &&
+                    L10n.DisplayName(0x248D, 0x5B5F, "Wireless-Receiver") == "2.4G 无线鼠标");
 
                 // SONiX / AULA / AJAZZ / candidate Wireless Link 20 01 keyboard protocol
                 byte[] s2001Req = Sonix2001KeyboardProtocol.BuildBatteryRequest(33);
@@ -808,6 +939,97 @@ namespace DeskVolt
             check("background setting prefers explicit TaskbarBackground over legacy flag",
                 TaskbarLayout.ResolveBackgroundSetting(TaskbarLayout.BackgroundTransparent, 1) == TaskbarLayout.BackgroundTransparent &&
                 TaskbarLayout.ResolveBackgroundSetting(TaskbarLayout.BackgroundTheme, 1) == TaskbarLayout.BackgroundTheme);
+
+            // Native OVERLAPPED struct size matches Win32 layout (x64=32, x86=20)
+            int expectedOvSize = IntPtr.Size == 8 ? 32 : 20;
+            check("native OVERLAPPED struct size matches platform ABI",
+                System.Runtime.InteropServices.Marshal.SizeOf(typeof(NativeMethods.Overlapped)) == expectedOvSize);
+
+            // Bluetooth GATT flags and live-first / cache-fallback policy
+            check("bluetooth gatt flags match Windows bthledef.h (0x04 device, 0x08 cache)",
+                BluetoothGatt.BluetoothGattFlagForceReadFromDevice == 0x00000004 &&
+                BluetoothGatt.BluetoothGattFlagForceReadFromCache == 0x00000008);
+
+            bool gattFromCache;
+            bool cacheCalled = false;
+            int? gattLive = BluetoothGatt.ResolveGattRead(() => 82, () => { cacheCalled = true; return 50; }, true, true, out gattFromCache);
+            check("bluetooth gatt live 0x04 read succeeds without touching cache",
+                gattLive == 82 && !gattFromCache && !cacheCalled);
+
+            int? gattFallback = BluetoothGatt.ResolveGattRead(() => null, () => 75, true, true, out gattFromCache);
+            check("bluetooth gatt falls back to 0x08 cache and marks FromCache after live failure",
+                gattFallback == 75 && gattFromCache);
+
+            bool deviceCalled = false;
+            int? gattThrottledFresh = BluetoothGatt.ResolveGattRead(() => { deviceCalled = true; return 90; }, () => 71, false, true, out gattFromCache);
+            check("bluetooth gatt keeps live state during background throttle after recent live success",
+                gattThrottledFresh == 71 && !gattFromCache && !deviceCalled);
+
+            int? gattBackoffStale = BluetoothGatt.ResolveGattRead(() => { deviceCalled = true; return 90; }, () => 71, false, false, out gattFromCache);
+            check("bluetooth gatt marks FromCache during failure backoff",
+                gattBackoffStale == 71 && gattFromCache && !deviceCalled);
+
+            DateTime gattNow = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+            check("bluetooth gatt live read policy forces on manual refresh and throttles background",
+                BluetoothGatt.ShouldAttemptLiveRead(true, gattNow.AddSeconds(-5), true, gattNow) &&
+                BluetoothGatt.ShouldAttemptLiveRead(false, null, false, gattNow) &&
+                !BluetoothGatt.ShouldAttemptLiveRead(false, gattNow.AddMinutes(-1), true, gattNow) &&
+                BluetoothGatt.ShouldAttemptLiveRead(false, gattNow.AddMinutes(-6), true, gattNow) &&
+                !BluetoothGatt.ShouldAttemptLiveRead(false, gattNow.AddMinutes(-1), false, gattNow) &&
+                BluetoothGatt.ShouldAttemptLiveRead(false, gattNow.AddMinutes(-4), false, gattNow));
+
+            // BatteryCache does not let FromCache readings overwrite real cached samples or timestamps
+            string btCacheId = "selftest-bt-cache-" + Guid.NewGuid().ToString("N");
+            DateTime realSampleTime = new DateTime(2026, 12, 9, 9, 30, 0, DateTimeKind.Local);
+            var btLiveReading = new DeviceReading { Id = btCacheId, Percent = 88, Updated = realSampleTime };
+            BatteryCache.Apply(btLiveReading);
+            var btCachedReading = new DeviceReading { Id = btCacheId, Percent = 88, FromCache = true, Updated = realSampleTime.AddHours(2) };
+            BatteryCache.Apply(btCachedReading);
+            check("battery cache preserves real sample timestamp for FromCache readings",
+                btCachedReading.FromCache && btCachedReading.Updated == realSampleTime);
+
+            string btFreshCacheId = "selftest-bt-fresh-cache-" + Guid.NewGuid().ToString("N");
+            var btOnlyCache = new DeviceReading { Id = btFreshCacheId, Percent = 64, FromCache = true, Updated = realSampleTime };
+            BatteryCache.Apply(btOnlyCache);
+            var btLaterAsleep = new DeviceReading { Id = btFreshCacheId, Asleep = true };
+            BatteryCache.Apply(btLaterAsleep);
+            check("battery cache ignores unseen FromCache reading instead of persisting stale cache",
+                !btLaterAsleep.Percent.HasValue);
+
+            // AtomicFile write/replace/cleanup tests
+            string atomicDir = Path.Combine(Path.GetTempPath(), "DeskVolt-AtomicTest-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string target = Path.Combine(atomicDir, "state.tsv");
+                AtomicFile.WriteAllLines(target, new string[] { "line-1", "line-2" }, Encoding.UTF8);
+                string[] firstRead = File.ReadAllLines(target, Encoding.UTF8);
+                check("atomic file creates new file cleanly with no leftover tmp files",
+                    firstRead.Length == 2 && firstRead[0] == "line-1" &&
+                    Directory.GetFiles(atomicDir, "*.tmp").Length == 0);
+
+                AtomicFile.WriteAllLines(target, new string[] { "v2-only" }, Encoding.UTF8);
+                string[] secondRead = File.ReadAllLines(target, Encoding.UTF8);
+                check("atomic file replaces existing file cleanly with no leftover tmp files",
+                    secondRead.Length == 1 && secondRead[0] == "v2-only" &&
+                    Directory.GetFiles(atomicDir, "*.tmp").Length == 0);
+
+                bool lockedThrew = false;
+                using (var blocker = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    try { AtomicFile.WriteAllLines(target, new string[] { "should-fail" }, Encoding.UTF8); }
+                    catch (IOException) { lockedThrew = true; }
+                    catch (UnauthorizedAccessException) { lockedThrew = true; }
+                }
+                string[] afterLocked = File.ReadAllLines(target, Encoding.UTF8);
+                check("atomic file preserves original file and cleans tmp when target is locked",
+                    lockedThrew && afterLocked.Length == 1 && afterLocked[0] == "v2-only" &&
+                    Directory.GetFiles(atomicDir, "*.tmp").Length == 0);
+            }
+            finally
+            {
+                try { if (Directory.Exists(atomicDir)) Directory.Delete(atomicDir, true); }
+                catch { }
+            }
         }
     }
 }

@@ -91,8 +91,11 @@ namespace DeskVolt
                         dirty = true;
                     }
 
-                    entry.LastSeen = DateTime.Now;
-                    pendingLastSeen = true;
+                    if (!reading.FromCache || isNew)
+                    {
+                        entry.LastSeen = reading.Updated != DateTime.MinValue ? reading.Updated : DateTime.Now;
+                        pendingLastSeen = true;
+                    }
 
                     if (!string.IsNullOrEmpty(reading.Name) && !string.Equals(entry.Name, reading.Name, StringComparison.Ordinal))
                     { entry.Name = reading.Name; dirty = true; }
@@ -104,7 +107,7 @@ namespace DeskVolt
                     { entry.Transport = reading.Transport; dirty = true; }
                     if (!string.IsNullOrEmpty(reading.Protocol) && !string.Equals(entry.Protocol, reading.Protocol, StringComparison.Ordinal))
                     { entry.Protocol = reading.Protocol; dirty = true; }
-                    if (reading.Percent.HasValue)
+                    if (reading.Percent.HasValue && (!reading.FromCache || isNew || !entry.Percent.HasValue))
                     {
                         if (entry.Percent != reading.Percent || entry.Charging != reading.Charging || entry.Full != reading.Full)
                         {
@@ -206,7 +209,7 @@ namespace DeskVolt
                               entry.Pid.ToString(CultureInfo.InvariantCulture) + "\t" +
                               Escape(entry.Path));
                 }
-                File.WriteAllLines(FilePath, lines, Encoding.UTF8);
+                AtomicFile.WriteAllLines(FilePath, lines, Encoding.UTF8);
                 dirty = false;
                 pendingLastSeen = false;
                 lastSavedUtc = DateTime.UtcNow;

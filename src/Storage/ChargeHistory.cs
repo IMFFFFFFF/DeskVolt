@@ -17,9 +17,11 @@ namespace DeskVolt
     internal sealed class ChargeHistoryStore
     {
         private readonly string path;
+        private readonly object gate = new object();
         private readonly Dictionary<string, DateTime> active =
             new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private readonly List<ChargeSession> completed = new List<ChargeSession>();
+        private bool dirty;
 
         public ChargeHistoryStore(string path)
         {
@@ -29,61 +31,80 @@ namespace DeskVolt
 
         public DateTime? Started(string id)
         {
-            DateTime start;
-            return id != null && active.TryGetValue(id, out start) ? (DateTime?)start : null;
+            if (id == null) return null;
+            lock (gate)
+            {
+                DateTime start;
+                return active.TryGetValue(id, out start) ? (DateTime?)start : null;
+            }
         }
 
         public List<ChargeSession> Records(string id)
         {
-            return completed.Where(s => string.Equals(s.DeviceId, id, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(s => s.CompletedUtc).ToList();
+            lock (gate)
+            {
+                return completed.Where(s => string.Equals(s.DeviceId, id, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(s => s.CompletedUtc).ToList();
+            }
         }
 
         public void Observe(IEnumerable<DeviceReading> readings, DateTime nowUtc)
         {
-            bool changed = false;
-            foreach (DeviceReading reading in readings)
+            if (readings == null) return;
+            lock (gate)
             {
-                if (reading == null || string.IsNullOrEmpty(reading.Id) || reading.IsDemo ||
-                    reading.Asleep || reading.BatteryUnavailable || reading.FromCache || reading.Disconnected) continue;
+                foreach (DeviceReading reading in readings)
+                {
+                    if (reading == null || string.IsNullOrEmpty(reading.Id) || reading.IsDemo ||
+                        reading.Asleep || reading.BatteryUnavailable || reading.FromCache || reading.Disconnected) continue;
 
-                DateTime? start = Started(reading.Id);
-                if (reading.Full || reading.Percent == 100)
-                {
-                    if (start.HasValue && nowUtc >= start.Value)
+                    DateTime startVal;
+                    bool hasStart = active.TryGetValue(reading.Id, out startVal);
+                    if (reading.Full || reading.Percent == 100)
                     {
-                        completed.Add(new ChargeSession
+                        if (hasStart && nowUtc >= startVal)
                         {
-                            DeviceId = reading.Id,
-                            StartedUtc = start.Value,
-                            CompletedUtc = nowUtc
-                        });
-                        active.Remove(reading.Id);
-                        changed = true;
+                            completed.Add(new ChargeSession
+                            {
+                                DeviceId = reading.Id,
+                                StartedUtc = startVal,
+                                CompletedUtc = nowUtc
+                            });
+                            active.Remove(reading.Id);
+                            dirty = true;
+                        }
                     }
-                }
-                else if (reading.Charging)
-                {
-                    if (!start.HasValue)
+                    else if (reading.Charging)
                     {
-                        active[reading.Id] = nowUtc;
-                        changed = true;
+                        if (!hasStart)
+                        {
+                            active[reading.Id] = nowUtc;
+                            dirty = true;
+                        }
+                    }
+                    else if (reading.Percent.HasValue && hasStart)
+                    {
+                        active.Remove(reading.Id);
+                        dirty = true;
                     }
                 }
-                else if (reading.Percent.HasValue && start.HasValue)
-                {
-                    active.Remove(reading.Id);
-                    changed = true;
-                }
+                if (dirty) SaveLocked();
             }
-            if (changed) Save();
         }
 
-        private void Save()
+        public void Flush()
         {
+            lock (gate)
+            {
+                if (dirty) SaveLocked();
+            }
+        }
+
+        private void SaveLocked()
+        {
+            if (string.IsNullOrEmpty(path)) return;
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
                 var lines = new List<string> { "# DeskVolt charge-history v1 (UTC ticks)" };
                 foreach (var pair in active)
                     lines.Add("S\t" + Escape(pair.Key) + "\t" + pair.Value.Ticks.ToString(CultureInfo.InvariantCulture));
@@ -91,10 +112,8 @@ namespace DeskVolt
                     lines.Add("C\t" + Escape(session.DeviceId) + "\t" +
                         session.StartedUtc.Ticks.ToString(CultureInfo.InvariantCulture) + "\t" +
                         session.CompletedUtc.Ticks.ToString(CultureInfo.InvariantCulture));
-                string temp = path + ".tmp";
-                File.WriteAllLines(temp, lines, Encoding.UTF8);
-                if (File.Exists(path)) File.Replace(temp, path, null);
-                else File.Move(temp, path);
+                AtomicFile.WriteAllLines(path, lines, Encoding.UTF8);
+                dirty = false;
             }
             catch (Exception ex) { Log.Debug("Charge history save failed: " + ex.Message); }
         }

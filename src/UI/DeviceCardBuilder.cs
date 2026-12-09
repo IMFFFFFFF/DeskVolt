@@ -762,6 +762,7 @@ namespace DeskVolt
             if (reading.Disconnected) return "未连接";
             if (reading.BatteryUnavailable) return "暂未读到电量";
             if (reading.Asleep) return "休眠中";
+            if (reading.FromCache) return "上次读数";
             if (reading.Charging) return "充电中";
             if (reading.Full) return "已充满";
             if (!reading.Percent.HasValue) return "未读到电量";
@@ -781,6 +782,10 @@ namespace DeskVolt
                 return reading.Percent.HasValue
                     ? "上次 " + reading.Percent.Value + "% · " + reading.Updated.ToString("HH:mm")
                     : "设备未唤醒";
+            if (reading.FromCache)
+                return reading.Percent.HasValue
+                    ? "系统缓存 · " + reading.Updated.ToString("HH:mm")
+                    : "系统缓存";
             if (!reading.Percent.HasValue) return "无电量字段";
             return "";
         }
