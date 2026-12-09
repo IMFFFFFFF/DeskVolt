@@ -37,7 +37,7 @@
 
 很多无线鼠标、耳机、键盘和手柄需要各自安装臃肿的厂商驱动套件（动辄数百 MB 内存 + 后台常驻服务 + 账号登录），只为了看一眼剩余电量。
 
-**DeskVolt** 用一个约 468 KB 的单文件 `.exe` 解决这件事：
+**DeskVolt** 用一个约 480 KB 的单文件 `.exe` 解决这件事：
 
 - **跨品牌通用读取**：内置「通用蓝牙 / BLE GATT + 标准 HID + XInput 手柄 + 10+ 主流外设品牌 2.4G 私有协议」双层探测引擎，不绑定单一品牌。
 - **极致轻巧低占用**：纯软件渲染（`RenderMode.SoftwareOnly`）、纯 Win32 托盘与颜色选择器（彻底脱离 WinForms）、事件驱动主题监听、隐藏到托盘清空视觉树并裁剪工作集，**后台常驻仅约 2.5 MB 物理内存**。
@@ -55,6 +55,7 @@
   - 实时在线与待机设备区分计数，优先关注未充电的低电量活跃设备，避免关机/待机缓存抢占主焦点；
   - ATK / VXE / VGN 共享接收器 CID/MID 具体型号自动识别与休眠型号保持；
   - 充电用时记录、自定义设备改名、历史断联设备保留与单卡删除；
+  - 可选 **开机自启**（默认关闭，无需管理员权限）：登录 Windows 时静默驻留托盘并自动拉起任务栏电量条，智能识别绿色版路径变动与系统「启动应用」禁用状态；
   - 「设备清单」支持按名称/VID:PID 即时筛选，一键复制诊断信息用于适配新设备。
 
 ---
@@ -93,6 +94,7 @@
 前往 [Releases 最新版本](https://github.com/IMFFFFFFF/DeskVolt/releases/latest) 下载 `DeskVolt.exe` 双击直接运行（Windows 10/11 均自带 .NET Framework 4.8，无需额外安装任何运行时）。
 
 支持的命令行参数：
+- `--autostart` / `--minimized`：静默启动并直接驻留系统托盘（供开机自启使用；托盘关闭或不可用时自动回退显示主窗口）
 - `--demo`：启动演示模式（内置跨品牌示例设备，不读写本机配置/缓存）
 - `--dark` / `--light`：临时指定深色或浅色主题启动
 - `--selftest`：运行全量内置单元测试（日志输出至 `%LOCALAPPDATA%\DeskVolt\logs\selftest.log`）
@@ -116,6 +118,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 所有本地数据均保存在以下位置，卸载时直接删除即可：
 - 配置文件（注册表）：`HKEY_CURRENT_USER\Software\DeskVolt`
+- 开机启动项（仅在手动开启「开机自启」后写入）：`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`（值名 `DeskVolt`）
 - 缓存、日志与记录：`%LOCALAPPDATA%\DeskVolt\`
 
 ## 开源协议

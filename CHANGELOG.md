@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.7 (2026-12-09)
+- Added optional **Windows Auto-Start** (`开机自启`, off by default) under **Settings → 启动与托盘** (`StartupManager.cs`, `Program.cs`, `MainWindow.cs`, `ui.xaml`):
+  - Registers `"<exe>" --autostart` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` without requiring administrator rights or UAC elevation, safely handling spaces and non-ASCII paths.
+  - Supports zero-flash silent launch (`--autostart` / `--minimized`) directly into the system tray and taskbar battery strip without popping the main window or startup hint balloon; automatically falls back to showing the main window if the tray is disabled, low-integrity, or unavailable after retries.
+  - Detects moved portable executables (`OtherPath`, never silently overwriting) and Windows Task Manager disabled states (`StartupApproved\Run`), clearing the disabled marker when re-enabled.
+  - Strips `--autostart` / `--minimized` when restarting as administrator so manual elevation always opens the main window.
+- Fixed **self-test isolation** for user-customized device names (`Models.cs`, `SelfTest.cs`): `--selftest` now suppresses local `HKCU\Software\DeskVolt\CustomNames` lookups during model-naming checks without altering user settings.
+- Added 7 unit tests covering auto-start command-line quoting, path extraction/matching, `StartupApproved` disabled-byte parsing, flag stripping, silent-launch fallback policy, and status hints (`209 / 209` self-tests).
+
 ## v1.0.6 (2026-12-09)
 - Fixed **HID overlapped async buffer pinning** (`NativeMethods.cs`): pinned all managed input/output `byte[]` buffers via `GCHandle(..., Pinned)` and allocated unmanaged `OVERLAPPED` structures across `Read`, `Write`, and `Ioctl`, releasing them only after Windows confirms completion or cancellation via `CancelIoEx` + `GetOverlappedResult(..., true)`. Prevents rare corrupted readings or crashes during background GC compaction.
 - Fixed **BLE GATT battery refresh flags & stale-cache handling** (`BluetoothGatt.cs`, `Scanner.cs`, `MainWindow.cs`, `BatteryCache.cs`, `DeviceHistory.cs`, `DeviceCardBuilder.cs`):
