@@ -8,7 +8,7 @@ The following open-source projects and community protocol specifications served 
 - **Bluetooth GATT Battery Service (`0x180F` / `0x2A19`)** — Bluetooth SIG public specification.
 - **Logitech HID++ 1.0 / 2.0** — Public documentation and community references (Solaar / libratbag).
 - **Razer HID & 2.4G Headset Protocols** — Community protocol documentation (OpenRazer / HeadsetControl).
-- **SteelSeries, Corsair, HyperX & ASUS HID Headset/Mouse Protocols** — Community protocol documentation (HeadsetControl / OpenRGB / rivalcfg / ckb-next).
-- **Nordic52 / Nordic54 / Lamzu / MCHOSE / SONiX / OEM Feature 0x0C 2.4G Protocols** — Public community HID analysis (including MIT-licensed `atk-control` CID/MID protocol documentation, MIT-licensed `HeyOkay/HaloBattery`, `battery-hub/battery-hub`, `sdparklab/Voltide`, `aliezzzz/mchose-battery`, and `meitar/aula-driver` public read-only battery notes) and original MIT-licensed GearPower project concepts.
+- **SteelSeries, Corsair, HyperX & ASUS HID Headset/Mouse/Keyboard Protocols** — Community protocol documentation (HeadsetControl / OpenRGB / OpenLinkHub / rivalcfg / ckb-next / `ST1CKEL/HS80_Control` / `LennardKittner/HyperHeadset` / `davidsantanaalves/HyperBatteryMonitor`).
+- **Nordic52 / Nordic54 / ATK NearLink / Lamzu / MCHOSE / SONiX / AULA / VGN / OEM Feature 0x0C / Rapoo 2.4G Protocols** — Public community HID analysis (including MIT-licensed `atk-control` CID/MID protocol documentation, MIT-licensed `HeyOkay/HaloBattery`, `battery-hub/battery-hub`, `sdparklab/Voltide`, `aliezzzz/mchose-battery`, `alexfrih/mchose-linux`, `z750sasr/mchose-a5-pro-max-web-driver`, `JoaoKSS/MCHOSE_v9_PRO_Controller`, `meitar/aula-driver`, `dongfangshu/AulaF87ProBattery`, `pedro3z0/rapoo-software-linux`, and `Iris-0109/rapoo-tray` public read-only battery notes) and original MIT-licensed GearPower project concepts.
 
 All product names, trademarks, and registered trademarks are the property of their respective owners.

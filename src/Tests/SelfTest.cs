@@ -354,8 +354,8 @@ namespace DeskVolt
                 apple024f.Interfaces.Add(new HidInterfaceInfo { Vid = 0x05AC, Pid = 0x024F, UsagePage = 0xFF60, Usage = 0x0061, InputLength = 33, OutputLength = 33 });
                 var unknownFf60 = new DeviceGroup();
                 unknownFf60.Interfaces.Add(new HidInterfaceInfo { Vid = 0x1234, Pid = 0x5678, UsagePage = 0xFF60, Usage = 0x0061, InputLength = 33, OutputLength = 33 });
-                check("sonix 2001 whitelist matches 0C45:FEFE, 362D:D101, and F108 only",
-                    sProto.Matches(sonixFefe) && sProto.Matches(wirelessLinkD101) && sProto.Matches(aulaF108) &&
+                check("sonix 2001 whitelist matches 0C45:FEFE and F108 only (362D:D101 removed)",
+                    sProto.Matches(sonixFefe) && !sProto.Matches(wirelessLinkD101) && sProto.Matches(aulaF108) &&
                     !sProto.Matches(apple024f) && !sProto.Matches(unknownFf60));
 
                 var chargingLow = new DeviceReading { Name = "charging low", Percent = 5, Charging = true };
@@ -1085,6 +1085,329 @@ namespace DeskVolt
                 UiController.BuildAutoStartHint(AutoStartStatus.OtherPath, true, false, false).Contains("其他位置") &&
                 UiController.BuildAutoStartHint(AutoStartStatus.DisabledBySystem, true, false, false).Contains("禁用") &&
                 UiController.BuildAutoStartHint(AutoStartStatus.Disabled, true, true, false).Contains("低权限"));
+
+            // Rapoo passive/triggered status protocol tests (VT Gen-2 / V700DIY-98 / VT9 Pro / MT760PRO)
+            bool rapooCharging;
+            byte[] rapoo07Discharging = new byte[] {
+                0x07, 0x20, 0x01, 0xD0, 0x07, 0xD0, 0x07, 0x01, 0x58,
+                0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+            };
+            check("rapoo report 0x07 parses 88% discharging",
+                RapooProtocol.ParseReport07(rapoo07Discharging, out rapooCharging) == 88 && !rapooCharging);
+
+            byte[] rapoo07Charging = (byte[])rapoo07Discharging.Clone();
+            rapoo07Charging[7] = 0x02; rapoo07Charging[8] = 0x40;
+            check("rapoo report 0x07 parses 64% charging",
+                RapooProtocol.ParseReport07(rapoo07Charging, out rapooCharging) == 64 && rapooCharging);
+
+            byte[] rapoo07InvalidState = (byte[])rapoo07Discharging.Clone();
+            rapoo07InvalidState[7] = 0x00;
+            byte[] rapoo07UnknownState = (byte[])rapoo07Discharging.Clone();
+            rapoo07UnknownState[7] = 0x03;
+            byte[] rapoo07ZeroPct = (byte[])rapoo07Discharging.Clone();
+            rapoo07ZeroPct[8] = 0x00;
+            byte[] rapoo07OverPct = (byte[])rapoo07Discharging.Clone();
+            rapoo07OverPct[8] = 0x65;
+            check("rapoo report 0x07 rejects invalid state, out-of-range percent, and wrong id",
+                !RapooProtocol.ParseReport07(rapoo07InvalidState, out rapooCharging).HasValue &&
+                !RapooProtocol.ParseReport07(rapoo07UnknownState, out rapooCharging).HasValue &&
+                !RapooProtocol.ParseReport07(rapoo07ZeroPct, out rapooCharging).HasValue &&
+                !RapooProtocol.ParseReport07(rapoo07OverPct, out rapooCharging).HasValue &&
+                !RapooProtocol.ParseReport07(new byte[] { 0x06, 0x20, 0, 0, 0, 0, 0, 0x01, 0x50 }, out rapooCharging).HasValue &&
+                !RapooProtocol.ParseReport07(new byte[8], out rapooCharging).HasValue);
+
+            byte[] rapooBd = new byte[] { 0xBD, 0x01, 0x00, 0x07, 0x00, 0x46, 0x00, 0x01, 0x54, 0xAD, 0xCF, 0x7D };
+            check("rapoo report 0xBD parses V700DIY-98 84% discharging",
+                RapooProtocol.ParseReportBD(rapooBd, out rapooCharging) == 84 && !rapooCharging);
+
+            byte[] rapooBdCharge = (byte[])rapooBd.Clone();
+            rapooBdCharge[7] = 0x02;
+            byte[] rapooBdWrongVariant = (byte[])rapooBd.Clone();
+            rapooBdWrongVariant[1] = 0xA0;
+            check("rapoo report 0xBD handles charging and rejects non-0x01 variant",
+                RapooProtocol.ParseReportBD(rapooBdCharge, out rapooCharging) == 84 && rapooCharging &&
+                !RapooProtocol.ParseReportBD(rapooBdWrongVariant, out rapooCharging).HasValue);
+
+            byte[] rapooBbVt9 = new byte[] { 0xBB, 0xB0, 0x42, 0x20, 0x03, 0x01, 0x64, 0x00, 0x00, 0x00 };
+            byte[] rapooBbVt9DirtyTail = new byte[] { 0xBB, 0xB0, 0x42, 0x20, 0x03, 0x01, 0x64, 0x00, 0x01 };
+            byte[] rapooBbMt760 = new byte[] { 0xBB, 0xB0, 0x02, 0x00, 0x00, 0x01, 0x31, 0x01 };
+            byte[] rapooBbMt760Invalid = new byte[] { 0xBB, 0xB0, 0x02, 0x00, 0x00, 0x00, 0x31, 0x01 };
+            check("rapoo report 0xBB parses VT9 Pro (zero-padded) and MT760PRO and rejects dirty tail",
+                RapooProtocol.ParseReportBB(rapooBbVt9, true, out rapooCharging) == 100 && !rapooCharging &&
+                !RapooProtocol.ParseReportBB(rapooBbVt9DirtyTail, true, out rapooCharging).HasValue &&
+                RapooProtocol.ParseReportBB(rapooBbMt760, false, out rapooCharging) == 49 && !rapooCharging &&
+                !RapooProtocol.ParseReportBB(rapooBbMt760Invalid, false, out rapooCharging).HasValue);
+
+            byte[] rapooWake = RapooProtocol.BuildVtGen2WakeRequest(33);
+            check("rapoo VT Gen-2 wake frame builds 33-byte 06 A5 A3 request",
+                rapooWake.Length == 33 && rapooWake[0] == 0x06 && rapooWake[1] == 0xA5 && rapooWake[2] == 0xA3 && rapooWake[32] == 0x00);
+
+            var rapooProto = new RapooProtocol();
+            var rapoo1473Group = new DeviceGroup();
+            rapoo1473Group.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x1473, UsagePage = 0xFF00, Usage = 0x0002, InputLength = 19, OutputLength = 19, InterfaceNumber = 1 });
+            var rapooUnknownIn19 = new DeviceGroup();
+            rapooUnknownIn19.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x9999, UsagePage = 0xFF00, Usage = 0x0002, InputLength = 19, OutputLength = 19, InterfaceNumber = 1 });
+            var rapooUnknownIn32 = new DeviceGroup();
+            rapooUnknownIn32.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x9999, UsagePage = 0xFF00, Usage = 0x0002, InputLength = 32, OutputLength = 32, InterfaceNumber = 1 });
+            var rapooNoVendorGroup = new DeviceGroup();
+            rapooNoVendorGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x1473, UsagePage = 0x0001, Usage = 0x0002, InputLength = 8, OutputLength = 0, InterfaceNumber = 0 });
+            check("rapoo matches catalogued 24AE:1473, read-only IN 19 fallback for unknown PID, and rejects IN 32 or non-vendor",
+                rapooProto.Matches(rapoo1473Group) &&
+                rapooProto.Matches(rapooUnknownIn19) &&
+                RapooProtocol.IsUnknownVtGen2Fallback(rapooUnknownIn19) &&
+                !rapooProto.Matches(rapooUnknownIn32) &&
+                !rapooProto.Matches(rapooNoVendorGroup));
+
+            check("rapoo generic hardware name resolves cleanly to official catalog models and 2.4G transport",
+                L10n.IsGenericName("Rapoo Gaming Device") &&
+                RapooCatalog.Count >= 170 &&
+                L10n.DisplayName(0x24AE, 0x1473, "Rapoo Gaming Device") == "Rapoo VT9 MAX MASTER V2" &&
+                L10n.DisplayName(0x24AE, 0x1413, "Rapoo Gaming Device") == "Rapoo VT7" &&
+                L10n.DisplayName(0x24AE, 0x1A11, "Rapoo Gaming Device") == "Rapoo VT1 SE" &&
+                L10n.DisplayName(0x24AE, 0x1870, "Rapoo Gaming Device") == "Rapoo MT760" &&
+                L10n.DisplayName(0x24AE, 0x18DF, "Rapoo Gaming Device") == "Rapoo M510" &&
+                L10n.DisplayName(0x24AE, 0x1907, "Rapoo Gaming Device") == "Rapoo V700diy-75" &&
+                L10n.DisplayName(0x24AE, 0x1914, "Rapoo Gaming Device") == "Rapoo A83 Air" &&
+                L10n.Transport(0x24AE, 0x1473, "Rapoo Gaming Device", false) == "2.4G 接收器");
+
+            byte[] rapoo08 = new byte[] { 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 73 };
+            check("rapoo report 0x08 (VT1/VT7 SE) parses 73% charging",
+                RapooProtocol.ParseReport08(rapoo08, out rapooCharging) == 73 && rapooCharging);
+
+            byte[] rapooBcOk = new byte[] { 0xBC, 0x00, 0x00, 0x00, 0x00, 0x01, 61, 0x00, 0x00 };
+            byte[] rapooBcAck = new byte[] { 0xBC, 0xFF, 0x00, 0x00, 0x00, 0x01, 61, 0x00, 0x00 };
+            check("rapoo report 0xBC (M510) parses 61% discharging and skips 0xFF EEPROM ACK",
+                RapooProtocol.ParseReportBC(rapooBcOk, out rapooCharging) == 61 && !rapooCharging &&
+                !RapooProtocol.ParseReportBC(rapooBcAck, out rapooCharging).HasValue);
+
+            CheckMultiBrandExpansion(check);
+        }
+
+        private static void CheckMultiBrandExpansion(Action<string, bool> check)
+        {
+            // ---- 1. Corsair catalog, Slipstream fixes, Void Elite, SABRE v3, K63 NXP ----
+            check("corsair catalog covers 19 verified PIDs via single-source lookup",
+                CorsairCatalog.Count == 19 &&
+                L10n.DisplayName(0x1B1C, 0x1BA6, "USB Receiver") == "Corsair M65 RGB Ultra Wireless" &&
+                L10n.DisplayName(0x1B1C, 0x2B07, "USB Receiver") == "Corsair K65 PLUS Wireless" &&
+                L10n.DisplayName(0x1B1C, 0x0A55, "USB Receiver") == "Corsair Void Elite Wireless" &&
+                L10n.DisplayName(0x1B1C, 0x2B42, "USB Receiver") == "Corsair SABRE v3 PRO Ultralight" &&
+                L10n.DisplayName(0x1B1C, 0x1B50, "USB Receiver") == "Corsair K63 Wireless");
+
+            byte[] corsairRoutedReq = CorsairProtocol.BuildRequest(65, true, 0x09, 0x0F);
+            check("corsair routed Slipstream request uses 00 <route> 02 <prop> without extra 0x02",
+                corsairRoutedReq.Length == 65 && corsairRoutedReq[0] == 0x00 &&
+                corsairRoutedReq[1] == 0x09 && corsairRoutedReq[2] == 0x02 && corsairRoutedReq[3] == 0x0F);
+
+            byte[] m65WirelessReply = new byte[] { 0x01, 0x02, 0x00, 0xD4, 0x03 };
+            byte[] m65CableReplyBare = new byte[] { 0x00, 0x02, 0x00, 0x3E, 0x03 };
+            byte[] m65CableReplyRid = new byte[] { 0x00, 0x00, 0x02, 0x00, 0x3E, 0x03 };
+            check("corsair routed parser decodes M65 wireless (980) and cable bare/rid (830)",
+                CorsairProtocol.ParseReply(m65WirelessReply, true, 0x09) == 980 &&
+                CorsairProtocol.ParseReply(m65CableReplyBare, true, 0x08) == 830 &&
+                CorsairProtocol.ParseReply(m65CableReplyRid, true, 0x08) == 830);
+
+            var corsairProto = new CorsairProtocol();
+            var corsairCmdCol = new DeviceGroup();
+            corsairCmdCol.Interfaces.Add(new HidInterfaceInfo { Vid = 0x1B1C, Pid = 0x1BA6, UsagePage = 0xFF42, Usage = 0x0001, OutputLength = 65 });
+            var corsairNoticeCol = new DeviceGroup();
+            corsairNoticeCol.Interfaces.Add(new HidInterfaceInfo { Vid = 0x1B1C, Pid = 0x1BA6, UsagePage = 0xFF42, Usage = 0x0002, OutputLength = 65 });
+            check("corsair matcher locks to FF42:0001 and rejects FF42:0002 notice channel",
+                corsairProto.Matches(corsairCmdCol) && !corsairProto.Matches(corsairNoticeCol));
+
+            ProbeResult voidOk = CorsairProtocol.ParseVoidReply(new byte[] { 0x64, 0x00, (byte)(0x80 | 75), 0xB1, 0x01 });
+            ProbeResult voidChg = CorsairProtocol.ParseVoidReply(new byte[] { 0x64, 0x00, 62, 0xB1, 0x04 });
+            ProbeResult voidOff = CorsairProtocol.ParseVoidReply(new byte[] { 0x64, 0x00, 0, 0xB1, 0x00 });
+            check("corsair void elite parser handles mic-bit, charging, and offline",
+                voidOk != null && voidOk.Percent == 75 && !voidOk.Charging &&
+                voidChg != null && voidChg.Percent == 62 && voidChg.Charging &&
+                voidOff != null && voidOff.Asleep);
+
+            byte[] sabreReply = new byte[] { 0x01, 0x00, 0x01, 0x02, 0x00, 0x84, 0x03 };
+            byte[] sabreChgReply = new byte[] { 0x00, 0x01, 0x00, 0x01, 0x02, 0x00, 0x01 };
+            check("corsair sabre v3 parser decodes 90% battery and charging state",
+                CorsairProtocol.ParseSabreV3Battery(sabreReply, 0x01) == 90 &&
+                CorsairProtocol.ParseSabreV3ChargeState(sabreChgReply, 0x01) == 1);
+
+            ProbeResult k63High = CorsairProtocol.ParseNxpReply(new byte[] { 0x0E, 0x50, 0x00, 0x00, 0x04, 0x01 });
+            ProbeResult k63Chg = CorsairProtocol.ParseNxpReply(new byte[] { 0x00, 0x0E, 0x50, 0x00, 0x00, 0x02, 0x02 });
+            check("corsair k63 NXP parser decodes 5-step battery and charging",
+                k63High != null && k63High.Percent == 100 && !k63High.Charging &&
+                k63Chg != null && k63Chg.Percent == 30 && k63Chg.Charging);
+
+            // ---- 2. SteelSeries catalog, Nova 5/3, GameBuds, Nova Elite, Classic Arctis, Rival 3 ----
+            check("steelseries catalog covers 46 verified PIDs",
+                SteelSeriesCatalog.Count == 46 &&
+                L10n.DisplayName(0x1038, 0x2232, "USB Receiver") == "SteelSeries Arctis Nova 5" &&
+                L10n.DisplayName(0x1038, 0x230A, "USB Receiver") == "SteelSeries Arctis GameBuds" &&
+                L10n.DisplayName(0x1038, 0x2244, "USB Receiver") == "SteelSeries Arctis Nova Elite" &&
+                L10n.DisplayName(0x1038, 0x1872, "USB Receiver") == "SteelSeries Rival 3 Wireless Gen 2");
+
+            ProbeResult nova5 = SteelSeriesProtocol.ParseHeadset(new byte[] { 0x00, 0xB0, 0x01, 0x00, 80, 0x01 }, 0x2232);
+            ProbeResult nova5Off = SteelSeriesProtocol.ParseHeadset(new byte[] { 0xB0, 0x02, 0x00, 80, 0x00 }, 0x2269);
+            check("steelseries nova 5 / 3P parser handles percentage, charging, and offline",
+                nova5 != null && nova5.Percent == 80 && nova5.Charging &&
+                nova5Off != null && nova5Off.Asleep);
+
+            ProbeResult buds = SteelSeriesProtocol.ParseHeadset(new byte[] { 0xB0, 0x00, 0x00, 0x03, 0x03, 65, 52 }, 0x230A);
+            ProbeResult budsInCase = SteelSeriesProtocol.ParseHeadset(new byte[] { 0xB0, 0x00, 0x00, 0x01, 0x01, 0, 0 }, 0x2317);
+            check("steelseries gamebuds reports minimum active bud and sleeps when both in case",
+                buds != null && buds.Percent == 52 && !buds.Asleep &&
+                budsInCase != null && budsInCase.Asleep);
+
+            byte[] eliteDirect = new byte[16];
+            eliteDirect[0] = 0x01; eliteDirect[1] = 0xB0; eliteDirect[6] = 31; eliteDirect[14] = 0x08; eliteDirect[15] = 0x02;
+            int? eliteLvl; bool eliteChg; byte elitePwr;
+            byte? eliteFramePwr;
+            check("steelseries nova elite parses 01 B0 direct reply and 07 B7/B5 frames",
+                SteelSeriesProtocol.ParseNovaEliteDirectReply(eliteDirect, out eliteLvl, out eliteChg, out elitePwr) &&
+                eliteLvl == 31 && eliteChg && elitePwr == 0x08 &&
+                SteelSeriesProtocol.ParseNovaEliteFrame(new byte[] { 0x07, 0xB7, 69, 100, 0x02 }, out eliteLvl, out eliteChg, out eliteFramePwr) &&
+                eliteLvl == 69 && eliteChg &&
+                SteelSeriesProtocol.ParseNovaEliteFrame(new byte[] { 0x07, 0xB5, 0x00, 0x00, 0x01 }, out eliteLvl, out eliteChg, out eliteFramePwr) &&
+                eliteFramePwr == 0x01);
+
+            ProbeResult arctis1 = SteelSeriesProtocol.ParseHeadset(new byte[] { 0x06, 0x12, 0x00, 72 }, 0x12B3);
+            ProbeResult arctis9 = SteelSeriesProtocol.ParseHeadset(new byte[] { 0xAA, 0x01, 0x00, 0x7F, 0x01 }, 0x12C2);
+            ProbeResult proW = SteelSeriesProtocol.ParseProWirelessBattery(new byte[] { 0x03, 0x00 });
+            ProbeResult rivalNoEcho = SteelSeriesProtocol.ParseMouse(new byte[] { 0x00, 55, 0x00, 0x01 }, true);
+            check("steelseries classic Arctis 1/9/Pro and Rival 3 non-echo reply parse cleanly",
+                arctis1 != null && arctis1.Percent == 72 &&
+                arctis9 != null && arctis9.Percent == 50 && arctis9.Charging &&
+                proW != null && proW.Percent == 75 &&
+                rivalNoEcho != null && rivalNoEcho.Percent == 55 && rivalNoEcho.Charging);
+
+            // ---- 3. HyperX catalog, 0951:1718 Kingston fix, Cloud II/III/III S/Alpha 2/Core/Haste 2 ----
+            check("hyperx catalog covers 23 VID:PID entries and fixes 0951:1718 to Cloud II Wireless",
+                HyperXCatalog.Count == 23 &&
+                L10n.DisplayName(0x0951, 0x1718, "USB Receiver") == "HyperX Cloud II Wireless" &&
+                L10n.DisplayName(0x03F0, 0x0FCC, "USB Receiver") == "HyperX Cloud III Wireless" &&
+                L10n.DisplayName(0x03F0, 0x02CC, "USB Receiver") == "HyperX Cloud III S Wireless" &&
+                L10n.DisplayName(0x03F0, 0x08BE, "USB Receiver") == "HyperX Cloud Alpha 2" &&
+                L10n.DisplayName(0x03F0, 0x0D97, "USB Receiver") == "HyperX Pulsefire Haste 2 Wireless");
+
+            byte[] kCloud2Lvl = new byte[] { 0x0B, 0x00, 0xBB, 0x02, 0x00, 0x00, 0x00, 78 };
+            byte[] kCloud2Chg = new byte[] { 0x0B, 0x00, 0xBB, 0x03, 0x01 };
+            byte[] hpCloud2Lvl = new byte[] { 0x06, 0xFF, 0xBB, 0x02, 0x00, 0x00, 0x00, 82 };
+            byte[] hpCloud2Chg = new byte[] { 0x06, 0xFF, 0xBB, 0x03, 0x01 };
+            check("hyperx cloud II Kingston and HP replies parse battery and charging",
+                HyperXProtocol.ParseCloud2KingstonLevel(kCloud2Lvl) == 78 &&
+                HyperXProtocol.ParseCloud2KingstonChargeState(kCloud2Chg) == 1 &&
+                HyperXProtocol.ParseCloud2HpLevel(hpCloud2Lvl) == 82 &&
+                HyperXProtocol.ParseCloud2HpCharging(hpCloud2Chg) == true);
+
+            check("hyperx cloud III / II Core accepts 0x89 echo & 0x0D reply and rejects unready zero state",
+                HyperXProtocol.ParseCloudIIIBattery(new byte[] { 0x66, 0x89, 0x0E, 0xD7, 48 }) == 48 &&
+                HyperXProtocol.ParseCloudIIIBattery(new byte[] { 0x66, 0x0D, 0x01, 0x00, 91 }) == 91 &&
+                !HyperXProtocol.ParseCloudIIIBattery(new byte[] { 0x66, 0x89, 0x00, 0x00, 50 }).HasValue &&
+                HyperXProtocol.ParseCloudIIIChargeState(new byte[] { 0x66, 0x8A, 0x01 }) == 1);
+
+            bool c3sIsBat;
+            bool a2Chg;
+            bool? coreChg;
+            bool ngChg, ngFull; int? ngMv;
+            check("hyperx cloud III S, Alpha 2, Cloud Core, and Pulsefire Haste 2 parse accurately",
+                HyperXProtocol.ParseCloudIIISReply(new byte[] { 0x0C, 0, 0, 0, 0, 0x06, 98 }, out c3sIsBat) == 98 && c3sIsBat &&
+                HyperXProtocol.ParseCloudIIISReply(new byte[] { 0x0D, 0, 0, 0, 1, 44, 0 }, out c3sIsBat) == 44 && c3sIsBat &&
+                HyperXProtocol.ParseAlpha2Reply(new byte[] { 0x51, 0x02, 67, 0x00, 0x1A, 0x00, 0x80 }, out a2Chg) == 67 && a2Chg &&
+                HyperXProtocol.ParseCloudCoreReply(new byte[] { 0xFF, 0x12, 0, 0, 0, 0, 0, 0, 0, 0x05, 0, 0x14, 0x0F }, out coreChg) == 3860 && coreChg == true &&
+                HyperXProtocol.ParseNgenuityBattery(new byte[] { 0x51, 0x02, 85, 0x01, 0x1A, 0x00, 0x0F, 0x0F, 0, 0 }, out ngChg, out ngFull, out ngMv) == 85 && ngChg && ngMv == 3855);
+
+            // ---- 4. MCHOSE RealTek 0x11 0x06, V2 mouse, A5 Pro Max, G7, and headsets ----
+            byte[] rtPay = new byte[11];
+            rtPay[0] = 0x53; rtPay[1] = 0x52; rtPay[2] = 0x31; rtPay[3] = 0x00; rtPay[9] = 85; rtPay[10] = 1;
+            var rtResp = new byte[13];
+            rtResp[0] = 0x11; rtResp[1] = (byte)(0x06 ^ 0xFF);
+            for (int i = 0; i < 11; i++) rtResp[i + 2] = (byte)(rtPay[i] ^ 0xFF);
+            ProbeResult rtRes = MchoseProtocol.ParseRealtekStatus(rtResp, null);
+            check("mchose realtek 0x11 0x06 inverted feature parses M7 Ultra 85% charging",
+                rtRes != null && rtRes.Percent == 85 && rtRes.Charging && rtRes.ModelName == "MCHOSE M7 Ultra");
+
+            byte[] v2Mouse = new byte[22];
+            v2Mouse[0] = 0x4D; v2Mouse[1] = 0x01; v2Mouse[2] = 0x01; v2Mouse[3] = 13;
+            v2Mouse[4] = 0x00; v2Mouse[5] = 0x09; v2Mouse[8] = 0x37; v2Mouse[9] = 0x38;
+            v2Mouse[19] = 0x00; v2Mouse[20] = 85;
+            byte v2Xor = 0; for (int i = 2; i < 21; i++) v2Xor ^= v2Mouse[i];
+            v2Mouse[21] = v2Xor;
+            bool v2Retry;
+            ProbeResult v2MouseRes = MchoseProtocol.ParseV2MouseInfoReply(v2Mouse, null, out v2Retry);
+            ProbeResult a5Res = MchoseProtocol.ParseA5Gen1Reply(new byte[] { 0x00, 0xA1, 0, 0, 0, 0x00, 0x83, 0x01, 69 }, null);
+            ProbeResult g7Res = MchoseProtocol.ParseG7Reply(new byte[] { 0xAA, 0x30, 0xA5, 0x3C, 0x0A, 0x01, 0x01, 0x01, 0x2E, 0x01 }, null);
+            check("mchose V2 mouse, A5 Pro Max Gen-1, and G7 parsers decode cleanly",
+                v2MouseRes != null && v2MouseRes.Percent == 85 && !v2MouseRes.Charging && !v2Retry &&
+                a5Res != null && a5Res.Percent == 69 && a5Res.Charging &&
+                g7Res != null && g7Res.Percent == 46 && g7Res.Charging);
+
+            byte[] v9Aa = new byte[] { 0x55, 0xAA, 0x01, 0x01, 0x03, 0x00, 0x01, 0x0B, 0x01, (byte)(0x80 | 74), 0x00 };
+            byte aaXor = 0; for (int i = 3; i < 10; i++) aaXor ^= v9Aa[i];
+            v9Aa[10] = aaXor;
+            ProbeResult v9AaRes = MchoseHeadsetProtocol.ParseAudioAA(v9Aa, null);
+            ProbeResult x9Res = MchoseHeadsetProtocol.ParseStatus55(new byte[] { 0x55, 0x65, 40, 2 }, null);
+            ProbeResult v9ProRes = MchoseHeadsetProtocol.ParseV9ProStatus(new byte[] { 0x55, 0x65, 60, 0 }, null);
+            var x9CableGroup = new DeviceGroup();
+            x9CableGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x6044, UsagePage = 0xFF90, Usage = 0x0001 });
+            var unknown3837Mouse = new DeviceGroup();
+            unknown3837Mouse.Interfaces.Add(new HidInterfaceInfo { Vid = 0x3837, Pid = 0x9999, UsagePage = 0xFF01, Usage = 0x0001 });
+            check("mchose headsets parse V9 Turbo+/X9/V9 Pro and reject X9 cable & unknown 3837 PIDs",
+                v9AaRes != null && v9AaRes.Percent == 74 && v9AaRes.Charging &&
+                x9Res != null && x9Res.Percent == 40 && !x9Res.Charging &&
+                v9ProRes != null && v9ProRes.Percent == 60 && v9ProRes.Charging &&
+                !(new MchoseHeadsetProtocol().Matches(x9CableGroup)) &&
+                !(new MchoseProtocol().Matches(unknown3837Mouse)));
+
+            // ---- 5. VGN Beiying, AULA F87 Pro V2C, ATK NearLink & Evision keyboards ----
+            var kbProto = new MchoseKeyboardProtocol();
+            var vgnN75 = new DeviceGroup();
+            vgnN75.Interfaces.Add(new HidInterfaceInfo { Vid = 0x391D, Pid = 0x2A01, UsagePage = 0xFF02, Usage = 0x0002, OutputLength = 20 });
+            var unknownSino = new DeviceGroup();
+            unknownSino.Interfaces.Add(new HidInterfaceInfo { Vid = 0x258A, Pid = 0x9999, UsagePage = 0xFF02, Usage = 0x0002, OutputLength = 20 });
+            check("vgn beiying whitelist matches 391D:2A01 and rejects unverified 258A PIDs",
+                kbProto.Matches(vgnN75) && !kbProto.Matches(unknownSino));
+
+            byte[] aulaReply = new byte[33];
+            aulaReply[0] = 0x00; aulaReply[1] = 0x55; aulaReply[2] = 0x10; aulaReply[26] = 96;
+            byte[] aulaReplyBare = new byte[32];
+            aulaReplyBare[0] = 0x55; aulaReplyBare[1] = 0x10; aulaReplyBare[25] = 95;
+            check("aula F87 Pro V2C parses 33-byte and bare 32-byte 55 10 replies",
+                AulaF87V2cProtocol.ParseLevel(aulaReply) == 96 &&
+                AulaF87V2cProtocol.ParseLevel(aulaReplyBare) == 95);
+
+            bool nkChg;
+            byte[] nkReply = new byte[64];
+            nkReply[0] = 0x05; nkReply[3] = 0x1A; nkReply[8] = 77; nkReply[9] = 1;
+            bool evChg;
+            byte[] evReply = new byte[32];
+            evReply[0] = 0x04; evReply[1] = 0x07; evReply[2] = 0x00; evReply[3] = 0x1A; evReply[8] = 63; evReply[9] = 1;
+            var atkV75xGroup = new DeviceGroup { Product = "ATK V75X 2.4G Dongle" };
+            atkV75xGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x320F, Pid = 0x5088, UsagePage = 0xFF1C, Usage = 0x0092, OutputLength = 32 });
+            var other320fGroup = new DeviceGroup { Product = "Other 320F Keyboard" };
+            other320fGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x320F, Pid = 0x5088, UsagePage = 0xFF1C, Usage = 0x0092, OutputLength = 32 });
+            var atkKbProto = new AtkEvisionKeyboardProtocol();
+            check("atk nearlink and Evision keyboards parse power frames and strictly gate 320F:5088 by name",
+                AtkProtocol.ParseNearlinkPower(nkReply, 0x05, out nkChg) == 77 && nkChg &&
+                AtkEvisionKeyboardProtocol.ParseReply(evReply, 7, out evChg) == 63 && evChg &&
+                atkKbProto.Matches(atkV75xGroup) && !atkKbProto.Matches(other320fGroup));
+
+            // ---- 6. Audit regression guards ----
+            byte[] arctis7Padded = new byte[64];
+            arctis7Padded[0] = 0x06; arctis7Padded[1] = 0x18; arctis7Padded[2] = 85;
+            ProbeResult arctis7PaddedRes = SteelSeriesProtocol.ParseHeadset(arctis7Padded, 0x12AD);
+            ProbeResult rivalAllZero = SteelSeriesProtocol.ParseMouse(new byte[] { 0x00, 0x00, 0x00, 0x00 }, true);
+            ProbeResult rivalNoise = SteelSeriesProtocol.ParseMouse(new byte[] { 0x00, 55, 0x7F, 0x01 }, true);
+            byte[] v2Mouse65 = new byte[65];
+            Buffer.BlockCopy(v2Mouse, 0, v2Mouse65, 0, v2Mouse.Length);
+            bool v2Retry65;
+            ProbeResult v2Mouse65Res = MchoseProtocol.ParseV2MouseInfoReply(v2Mouse65, null, out v2Retry65);
+            ProbeResult v9ProZeroOff = MchoseHeadsetProtocol.ParseV9ProStatus(new byte[] { 0x55, 0x65, 0x00, 0x00 }, null);
+            byte[] sabre64 = CorsairProtocol.BuildSabreV3Request(64, 0x00, 0x0F);
+            byte[] g7_64 = MchoseProtocol.BuildG7Request(64);
+            check("audit regressions: Arctis7 padded 64B, Rival3 zero/noise guard, V2 65B, V9Pro offline, 64B frames",
+                arctis7PaddedRes != null && arctis7PaddedRes.Percent == 85 && !arctis7PaddedRes.Asleep &&
+                rivalAllZero == null && rivalNoise == null &&
+                v2Mouse65Res != null && v2Mouse65Res.Percent == 85 && !v2Retry65 &&
+                v9ProZeroOff != null && v9ProZeroOff.Asleep &&
+                sabre64.Length == 64 && sabre64[3] == 0x02 && sabre64[4] == 0x0F &&
+                g7_64.Length == 64 && g7_64[0] == 0x55 && g7_64[1] == 0x30);
         }
     }
 }

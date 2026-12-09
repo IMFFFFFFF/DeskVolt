@@ -105,33 +105,346 @@ namespace DeskVolt
 
     public sealed class MchoseProtocol : HidProtocol
     {
-        private const byte ReportCommand = 0x11, ReportInput = 0x13, PushStatus = 0xE2, CmdProfileReload = 0x0B, ReloadSub = 0xAA;
-        private static readonly ushort[] VendorIds = new ushort[] { 0x3837, 0x5253 };
+        private const byte ReportCommand = 0x11, ReportLong = 0x12, ReportInput = 0x13, PushStatus = 0xE2;
+        private const byte CmdStatus = 0x06, CmdProfileReload = 0x0B, ReloadSub = 0xAA;
+        private static readonly HashSet<ushort> Realtek3837Pids = new HashSet<ushort>(new ushort[]
+        {
+            0x1001, 0x4150, 0x4022, 0x1009, 0x100A, 0x100B, 0x100C, 0x4018
+        });
+        private static readonly HashSet<ushort> A5Gen1Pids = new HashSet<ushort>(new ushort[]
+        {
+            0xF013, 0xF015, 0xF019
+        });
 
         public override string Name { get { return "MCHOSE 2.4G"; } }
-        public override bool Matches(DeviceGroup group) { return VendorIds.Contains(group.Vid) && group.Interfaces.Any(i => i.UsagePage == 0xFF01); }
+
+        internal static bool IsRealtekMouseTarget(DeviceGroup group)
+        {
+            if (group == null) return false;
+            bool knownId = group.Vid == 0x5253
+                || (group.Vid == 0x3837 && Realtek3837Pids.Contains(group.Pid))
+                || (group.Vid == 0x41E4 && (group.Pid == 0x1101 || group.Pid == 0x1102))
+                || (group.Vid == 0x0BDA && group.Pid == 0x4762);
+            return knownId && group.Interfaces.Any(i => i.UsagePage == 0xFF01 || i.UsagePage == 0xFF0B);
+        }
+
+        internal static bool IsV2MouseTarget(DeviceGroup group)
+        {
+            if (group == null) return false;
+            return group.Vid == 0x3837 && group.Pid == 0x1018 &&
+                   group.Interfaces.Any(i => i.UsagePage == 0xFF01 && i.Usage == 0x0001 && i.InputLength >= 64 && i.OutputLength >= 64);
+        }
+
+        internal static bool IsA5Gen1Target(DeviceGroup group)
+        {
+            if (group == null) return false;
+            return group.Vid == 0x2023 && A5Gen1Pids.Contains(group.Pid) &&
+                   group.Interfaces.Any(i => i.UsagePage == 0xFFFF && i.FeatureLength >= 65);
+        }
+
+        internal static bool IsG7Target(DeviceGroup group)
+        {
+            if (group == null) return false;
+            return group.Vid == 0xA8A5 && group.Pid == 0x2255 &&
+                   group.Interfaces.Any(i => i.UsagePage == 0xFF01 && i.Usage == 0x0010);
+        }
+
+        public override bool Matches(DeviceGroup group)
+        {
+            return IsV2MouseTarget(group) || IsRealtekMouseTarget(group) || IsA5Gen1Target(group) || IsG7Target(group);
+        }
 
         public override ProbeResult Probe(DeviceGroup group)
         {
-            HidInterfaceInfo iface = group.Interfaces.Where(i => i.UsagePage == 0xFF01).OrderByDescending(i => i.InputLength >= 20).FirstOrDefault();
+            if (IsV2MouseTarget(group)) return ProbeV2Mouse(group);
+            if (IsA5Gen1Target(group)) return ProbeA5Gen1(group);
+            if (IsG7Target(group)) return ProbeG7(group);
+            if (IsRealtekMouseTarget(group)) return ProbeRealtekMouse(group);
+            return null;
+        }
+
+        private ProbeResult ProbeRealtekMouse(DeviceGroup group)
+        {
+            // 1) Preferred: read-only inverted Feature 0x11/0x12 cmd 0x06 status query (M HUB RealTek)
+            var featCandidates = group.Interfaces
+                .Where(i => (i.UsagePage == 0xFF01 || i.UsagePage == 0xFF0B) && i.FeatureLength >= 21)
+                .OrderByDescending(i => i.UsagePage == 0xFF01)
+                .ThenByDescending(i => i.FeatureLength >= 21)
+                .ToList();
+            foreach (HidInterfaceInfo iface in featCandidates)
+            {
+                string err;
+                using (HidHandle handle = HidHandle.Open(iface.Path, true, out err))
+                {
+                    if (handle == null) continue;
+                    ProbeResult status = QueryRealtekFeatureStatus(handle, iface, group);
+                    if (status != null) return status;
+                }
+            }
+
+            // 2) Fallback: legacy 0x11 0x0B 0xAA push for 5253 / whitelisted 3837 mice on 0xFF01
+            if (group.Vid == 0x5253 || group.Vid == 0x3837)
+            {
+                HidInterfaceInfo iface = group.Interfaces.Where(i => i.UsagePage == 0xFF01).OrderByDescending(i => i.InputLength >= 20).FirstOrDefault();
+                if (iface != null)
+                {
+                    string error;
+                    using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
+                    {
+                        if (handle != null)
+                        {
+                            int readLength = Math.Max(21, iface.InputLength);
+                            ProbeResult pending = ReadStatus(handle, group, readLength, 2, 180);
+                            if (pending != null) return pending;
+                            byte[] packet = BuildBatteryRequest(iface.OutputLength);
+                            bool sent = handle.Write(packet, 700) || handle.SetOutputReport(packet) || handle.SetFeature(packet);
+                            if (sent)
+                            {
+                                Thread.Sleep(40);
+                                ProbeResult status = ReadStatus(handle, group, readLength, 10, 220);
+                                if (status != null) return status;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (group.Known != null && group.Known.Wireless)
+                return Result(null, false, false, true, Name, "接收器在线，设备未唤醒");
+            return null;
+        }
+
+        private ProbeResult QueryRealtekFeatureStatus(HidHandle handle, HidInterfaceInfo iface, DeviceGroup group)
+        {
+            byte[] reportIds = iface.FeatureLength >= 65 ? new byte[] { ReportCommand, ReportLong } : new byte[] { ReportCommand };
+            foreach (byte rid in reportIds)
+            {
+                int payloadLen = rid == ReportCommand ? 20 : 64;
+                int reportLen = payloadLen + 1;
+                if (iface.FeatureLength > 0 && iface.FeatureLength < reportLen) continue;
+                byte[] req = BuildRealtekStatusRequest(rid, payloadLen);
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    if (!handle.SetFeature(req, 500)) break;
+                    Thread.Sleep(70);
+                    var resp = new byte[Math.Max(reportLen, iface.FeatureLength)];
+                    resp[0] = rid;
+                    if (!handle.GetFeature(resp, 500)) continue;
+                    ProbeResult parsed = ParseRealtekStatus(resp, group);
+                    if (parsed != null) return parsed;
+                }
+            }
+            return null;
+        }
+
+        private ProbeResult ProbeV2Mouse(DeviceGroup group)
+        {
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == 0xFF01 && i.Usage == 0x0001 && i.InputLength >= 64 && i.OutputLength >= 64);
             if (iface == null) return null;
-            string error;
-            using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
+
+            string err;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out err))
             {
                 if (handle == null) return null;
-                int readLength = Math.Max(21, iface.InputLength);
-                ProbeResult pending = ReadStatus(handle, group, readLength, 2, 180);
-                if (pending != null) return pending;
-                byte[] packet = BuildBatteryRequest(iface.OutputLength);
-                bool sent = handle.Write(packet, 700) || handle.SetOutputReport(packet) || handle.SetFeature(packet);
-                if (!sent) return null;
-                Thread.Sleep(40);
-                ProbeResult status = ReadStatus(handle, group, readLength, 12, 250);
-                if (status != null) return status;
-                if (group.Known != null && group.Known.Wireless)
-                    return Result(null, false, false, true, Name, "接收器在线，设备未唤醒");
-                return null;
+                int readLen = Math.Max(64, iface.InputLength);
+                byte[] req = BuildV2MouseInfoRequest(iface.OutputLength);
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    if (!handle.Write(req, 600)) return null;
+                    for (int r = 0; r < 5; r++)
+                    {
+                        byte[] reply = handle.Read(readLen, 200);
+                        if (reply == null) break;
+                        bool retryable;
+                        ProbeResult parsed = ParseV2MouseInfoReply(reply, group, out retryable);
+                        if (parsed != null) return parsed;
+                        if (retryable) break;
+                    }
+                    Thread.Sleep(60);
+                }
             }
+            return Result(null, false, false, true, "MCHOSE V2", "接收器在线，鼠标休眠或未唤醒");
+        }
+
+        private ProbeResult ProbeA5Gen1(DeviceGroup group)
+        {
+            HidInterfaceInfo iface = group.Interfaces
+                .Where(i => i.UsagePage == 0xFFFF && i.FeatureLength >= 65)
+                .OrderByDescending(i => i.Usage == 0x0001)
+                .FirstOrDefault();
+            if (iface == null) return null;
+
+            string err;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out err))
+            {
+                if (handle == null) return null;
+                byte[] req = BuildA5Gen1Request(iface.FeatureLength);
+                if (!handle.SetFeature(req, 500)) return null;
+                Thread.Sleep(35);
+                for (int attempt = 0; attempt < 6; attempt++)
+                {
+                    if (attempt == 3)
+                    {
+                        if (!handle.SetFeature(req, 500)) return null;
+                        Thread.Sleep(35);
+                    }
+                    var resp = new byte[Math.Max(65, iface.FeatureLength)];
+                    if (handle.GetFeature(resp, 500))
+                    {
+                        ProbeResult parsed = ParseA5Gen1Reply(resp, group);
+                        if (parsed != null) return parsed;
+                    }
+                    Thread.Sleep(30);
+                }
+            }
+            if (group.Known != null && group.Known.Wireless)
+                return Result(null, false, false, true, Name, "接收器在线，鼠标休眠或未唤醒");
+            return null;
+        }
+
+        private ProbeResult ProbeG7(DeviceGroup group)
+        {
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i => i.UsagePage == 0xFF01 && i.Usage == 0x0010);
+            if (iface == null) return null;
+
+            string err;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out err))
+            {
+                if (handle == null) return null;
+                byte[] req = BuildG7Request(iface.OutputLength);
+                if (!handle.Write(req, 500) && !handle.SetOutputReport(req)) return null;
+                int readLen = Math.Max(64, iface.InputLength);
+                for (int attempt = 0; attempt < 15; attempt++)
+                {
+                    byte[] reply = handle.Read(readLen, 60);
+                    if (reply == null) continue;
+                    ProbeResult parsed = ParseG7Reply(reply, group);
+                    if (parsed != null) return parsed;
+                }
+            }
+            return Result(null, false, false, true, Name, "接收器在线，鼠标休眠或未唤醒");
+        }
+
+        internal static byte[] BuildRealtekStatusRequest(byte reportId, int payloadLength)
+        {
+            var packet = new byte[payloadLength + 1];
+            packet[0] = reportId;
+            for (int i = 1; i < packet.Length; i++) packet[i] = 0xFF;
+            packet[1] = (byte)(CmdStatus ^ 0xFF);
+            return packet;
+        }
+
+        internal static ProbeResult ParseRealtekStatus(byte[] resp, DeviceGroup group)
+        {
+            if (resp == null || resp.Length < 13) return null;
+            if ((resp[0] != ReportCommand && resp[0] != ReportLong) || resp[1] != (byte)(CmdStatus ^ 0xFF))
+                return null;
+
+            int payLen = resp.Length - 2;
+            if (payLen < 11) return null;
+            var pay = new byte[payLen];
+            for (int i = 0; i < payLen; i++) pay[i] = (byte)(resp[i + 2] ^ 0xFF);
+
+            ushort vid = (ushort)(pay[0] | (pay[1] << 8));
+            if (vid != 0x5253 && vid != 0x3837 && vid != 0x41E4 && vid != 0x0BDA) return null;
+
+            ushort model = (ushort)(pay[2] | (pay[3] << 8));
+            int level = pay[9];
+            byte charge = pay[10];
+            if (level > 100) return null;
+            if (level == 0) return Result(null, false, false, true, "MCHOSE 2.4G", "鼠标休眠或未唤醒");
+
+            bool charging = charge == 1;
+            bool full = charge == 2 || (!charging && level >= 100);
+            ProbeResult res = Result(level, charging && level < 100, full, false, "MCHOSE 2.4G", "RealTek 状态查询");
+            if (model == 0x0031) res.ModelName = "MCHOSE M7 Ultra";
+            else if (group != null && !string.IsNullOrEmpty(group.Name)) res.ModelName = group.Name;
+            return res;
+        }
+
+        internal static byte[] BuildV2MouseInfoRequest(int outputLength)
+        {
+            int len = outputLength >= 64 ? outputLength : 64;
+            var packet = new byte[len];
+            packet[0] = 0x4D; packet[1] = 0x01; packet[2] = 0x01; packet[3] = 0x00;
+            packet[4] = 0x00; packet[5] = 0x09; packet[6] = 0x00; packet[7] = 0x00;
+            packet[8] = 0x08;
+            return packet;
+        }
+
+        internal static ProbeResult ParseV2MouseInfoReply(byte[] resp, DeviceGroup group, out bool retryable)
+        {
+            retryable = false;
+            if (resp == null || resp.Length < 10) return null;
+            if (resp[0] != 0x4D || resp[1] != 0x01 || resp[2] != 0x01 || resp[4] != 0x00 || resp[5] != 0x09)
+                return null;
+            int dataLen = resp[3];
+            int end = 8 + dataLen;
+            if (dataLen == 0 || end >= resp.Length) return null;
+            byte xor = 0;
+            for (int i = 2; i < end; i++) xor ^= resp[i];
+            if (resp[end] != xor) return null;
+            for (int i = end + 1; i < resp.Length; i++)
+                if (resp[i] != 0) return null;
+
+            if (resp[8] == 0xFF) { retryable = true; return null; }
+            if (dataLen < 13 || resp[8] != 0x37 || resp[9] != 0x38) return null;
+            byte charge = resp[19];
+            int level = resp[20];
+            if ((charge != 0 && charge != 1) || level > 100) return null;
+            if (level == 0) { retryable = true; return null; }
+
+            bool charging = charge == 1;
+            ProbeResult res = Result(level, charging && level < 100, !charging && level >= 100, false, "MCHOSE V2", "2.4G 鼠标");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) res.ModelName = group.Name;
+            return res;
+        }
+
+        internal static byte[] BuildA5Gen1Request(int featureLength)
+        {
+            int len = Math.Max(65, featureLength);
+            var frame = new byte[len];
+            frame[3] = 0x02; frame[4] = 0x02; frame[5] = 0x00; frame[6] = 0x83;
+            return frame;
+        }
+
+        internal static ProbeResult ParseA5Gen1Reply(byte[] resp, DeviceGroup group)
+        {
+            if (resp == null || resp.Length < 9) return null;
+            int at = resp[0] == 0xA1 ? 0 : (resp[1] == 0xA1 ? 1 : -1);
+            if (at < 0 || resp.Length < at + 8) return null;
+            if (resp[at + 4] != 0x00 || resp[at + 5] != 0x83) return null;
+            bool charging = resp[at + 6] > 0;
+            int level = resp[at + 7];
+            if (level > 100) return null;
+            if (level == 0 && !charging) return Result(null, false, false, true, "MCHOSE 2.4G", "鼠标休眠或未唤醒");
+            ProbeResult res = Result(level, charging && level < 100, level >= 100, false, "MCHOSE 2.4G", "A5 Pro Max 特性报告");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) res.ModelName = group.Name;
+            return res;
+        }
+
+        internal static byte[] BuildG7Request(int outputLength)
+        {
+            int len = outputLength >= 64 ? outputLength : 65;
+            var frame = new byte[len];
+            byte[] payload = new byte[] { 0x55, 0x30, 0xA5, 0x0B, 0x2E, 0x01, 0x01, 0x01 };
+            int offset = len == 64 ? 0 : 1;
+            Buffer.BlockCopy(payload, 0, frame, offset, payload.Length);
+            return frame;
+        }
+
+        internal static ProbeResult ParseG7Reply(byte[] resp, DeviceGroup group)
+        {
+            if (resp == null || resp.Length < 10) return null;
+            int off = (resp[0] == 0x00 && resp.Length >= 11 && resp[1] == 0xAA) ? 1 : 0;
+            if (resp.Length - off < 10 || resp[off] != 0xAA || resp[off + 1] != 0x30) return null;
+            int level = resp[off + 8];
+            if (level > 100) return null;
+            bool charging = resp[off + 9] != 0;
+            ProbeResult res = Result(level, charging && level < 100, level >= 100, false, "MCHOSE G7", "2.4G 鼠标");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) res.ModelName = group.Name;
+            return res;
         }
 
         internal static byte[] BuildBatteryRequest(int outputLength)
@@ -190,6 +503,165 @@ namespace DeskVolt
     }
 
     /// <summary>
+    /// MCHOSE wireless headsets over Report 0x55:
+    /// - V9 Turbo+ (3837:6008 dongle / 3837:600A headset): M HUB AA cmd 0x0B + 65 01 status fallback
+    /// - MCHOSE X9 (3837:6045): M HUB BLK profile 65 01 on 0xFF90:0x0001 only (never touches wired 6044)
+    /// - MCHOSE V9 Pro (291D:385D): C-Media 65 01 on vendor collection (&gt;= 0xFF00)
+    /// </summary>
+    public sealed class MchoseHeadsetProtocol : HidProtocol
+    {
+        private const byte AudioReportId = 0x55;
+
+        public override string Name { get { return "MCHOSE 耳机 2.4G"; } }
+
+        internal static bool IsV9TurboTarget(DeviceGroup group)
+        {
+            return group != null && group.Vid == 0x3837 && (group.Pid == 0x6008 || group.Pid == 0x600A) &&
+                   group.Interfaces.Any(i => i.UsagePage >= 0xFF00);
+        }
+
+        internal static bool IsX9Target(DeviceGroup group)
+        {
+            return group != null && group.Vid == 0x3837 && group.Pid == 0x6045 &&
+                   group.Interfaces.Any(i => i.UsagePage == 0xFF90);
+        }
+
+        internal static bool IsV9ProTarget(DeviceGroup group)
+        {
+            return group != null && group.Vid == 0x291D && group.Pid == 0x385D &&
+                   group.Interfaces.Any(i => i.UsagePage >= 0xFF00);
+        }
+
+        public override bool Matches(DeviceGroup group)
+        {
+            return IsV9TurboTarget(group) || IsX9Target(group) || IsV9ProTarget(group);
+        }
+
+        public override ProbeResult Probe(DeviceGroup group)
+        {
+            if (group == null) return null;
+            bool isX9 = IsX9Target(group);
+            bool isV9Pro = IsV9ProTarget(group);
+            bool isV9Turbo = IsV9TurboTarget(group);
+            if (!isX9 && !isV9Pro && !isV9Turbo) return null;
+
+            var cols = isX9
+                ? group.Interfaces.Where(i => i.UsagePage == 0xFF90).OrderByDescending(i => i.Usage == 0x0001).ToList()
+                : group.Interfaces.Where(i => i.UsagePage >= 0xFF00).OrderByDescending(i => i.UsagePage == 0xFF90).ToList();
+
+            foreach (HidInterfaceInfo iface in cols)
+            {
+                string err;
+                using (HidHandle handle = HidHandle.Open(iface.Path, true, out err))
+                {
+                    if (handle == null) continue;
+                    int readLen = Math.Max(64, iface.InputLength);
+
+                    if (isV9Turbo)
+                    {
+                        byte[] aaReq = BuildAudioAARequest(iface.OutputLength);
+                        if (handle.Write(aaReq, 400) || handle.SetOutputReport(aaReq))
+                        {
+                            for (int i = 0; i < 3; i++)
+                            {
+                                byte[] reply = handle.Read(readLen, 300);
+                                if (reply == null) break;
+                                ProbeResult parsed = ParseAudioAA(reply, group);
+                                if (parsed != null) return parsed;
+                            }
+                        }
+                    }
+
+                    byte[] req65 = BuildStatus65Request(iface.OutputLength);
+                    if (handle.Write(req65, 400) || handle.SetOutputReport(req65))
+                    {
+                        for (int i = 0; i < 3; i++)
+                        {
+                            byte[] reply = handle.Read(readLen, 350);
+                            if (reply == null) break;
+                            ProbeResult parsed = isV9Pro ? ParseV9ProStatus(reply, group) : ParseStatus55(reply, group);
+                            if (parsed != null) return parsed;
+                        }
+                    }
+                }
+            }
+
+            if (cols.Count > 0) return Result(null, false, false, true, Name, "接收器在线，耳机未开机");
+            return null;
+        }
+
+        internal static byte[] BuildAudioAARequest(int outputLength)
+        {
+            int len = Math.Max(64, outputLength);
+            var packet = new byte[len];
+            packet[0] = AudioReportId; packet[1] = 0xAA; packet[2] = 0x01; packet[3] = 0x00;
+            packet[4] = 0x01; packet[5] = 0x00; packet[6] = 0x01; packet[7] = 0x0B;
+            return packet;
+        }
+
+        internal static byte[] BuildStatus65Request(int outputLength)
+        {
+            int len = Math.Max(64, outputLength);
+            var packet = new byte[len];
+            packet[0] = AudioReportId; packet[1] = 0x65; packet[2] = 0x01;
+            return packet;
+        }
+
+        internal static ProbeResult ParseAudioAA(byte[] resp, DeviceGroup group)
+        {
+            if (resp == null || resp.Length < 11) return null;
+            if (resp[0] != AudioReportId || resp[1] != 0xAA || resp[5] != 0x00) return null;
+            bool isReply = resp[6] == 0x01 && resp[7] == 0x0B;
+            bool isPush = resp[6] == 0x04 && resp[7] == 0x22;
+            if (!isReply && !isPush) return null;
+
+            byte flags = resp[3];
+            byte length = resp[4];
+            if (length < 3 || 8 + length > resp.Length) return null;
+            byte xor = 0;
+            for (int i = 3; i < 7 + length; i++) xor ^= resp[i];
+            byte expected = flags == 1 ? xor : (byte)0;
+            if (resp[7 + length] != expected) return null;
+
+            if (resp[8] == 0) return Result(null, false, false, true, "MCHOSE 耳机 2.4G", "耳机未开机或休眠");
+            int percent = resp[9] & 0x7F;
+            if (percent > 100) return null;
+            bool charging = (resp[9] & 0x80) != 0;
+            ProbeResult res = Result(percent, charging && percent < 100, percent >= 100, false, "MCHOSE 耳机 2.4G", "M HUB 2.4G 耳机");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) res.ModelName = group.Name;
+            return res;
+        }
+
+        internal static ProbeResult ParseStatus55(byte[] resp, DeviceGroup group)
+        {
+            if (resp == null || resp.Length < 4 || resp[0] != AudioReportId || resp[1] != 0x65) return null;
+            int level = resp[2];
+            byte state = resp[3];
+            if (state == 26) return Result(null, false, false, true, "MCHOSE 耳机 2.4G", "耳机未开机或休眠");
+            if (state != 2 && state != 3 && state != 4) return null;
+            if (level > 100) return null;
+            bool charging = state == 3;
+            bool full = state == 4 || (!charging && level >= 100);
+            ProbeResult res = Result(level, charging && level < 100, full, false, "MCHOSE 耳机 2.4G", "M HUB 2.4G 耳机");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) res.ModelName = group.Name;
+            return res;
+        }
+
+        internal static ProbeResult ParseV9ProStatus(byte[] resp, DeviceGroup group)
+        {
+            if (resp == null || resp.Length < 4 || resp[0] != AudioReportId || resp[1] != 0x65) return null;
+            int level = resp[2];
+            if (level > 100) return null;
+            if (level == 0 && resp[3] == 0x00)
+                return Result(null, false, false, true, "MCHOSE 耳机 2.4G", "耳机未开机或休眠");
+            bool charging = resp[3] == 0x00;
+            ProbeResult res = Result(level, charging && level < 100, !charging && level >= 100, false, "MCHOSE 耳机 2.4G", "V9 Pro 2.4G");
+            if (group != null && !string.IsNullOrEmpty(group.Name)) res.ModelName = group.Name;
+            return res;
+        }
+    }
+
+    /// <summary>
     /// Read-only 2.4G battery protocols for MCHOSE wireless keyboards (M HUB):
     /// 1) 0xFF02:0x0002 20-byte additive-checksum Output Report (0x13 0x4A 0x01)
     ///    for G87 V2 (3837:201B), G87/K87 (41E4:2001), and G98 Pro (41E4:2004).
@@ -221,7 +693,9 @@ namespace DeskVolt
         {
             if (group == null) return false;
             bool knownId = (group.Vid == 0x3837 && group.Pid == 0x201B)
-                || (group.Vid == 0x41E4 && (group.Pid == 0x2001 || group.Pid == 0x2004));
+                || (group.Vid == 0x41E4 && (group.Pid == 0x2001 || group.Pid == 0x2004))
+                || (group.Vid == 0x391D && (group.Pid == 0x2A01 || group.Pid == 0x2A02))
+                || (group.Vid == 0x258A && (group.Pid == 0x027B || group.Pid == 0x024F || group.Pid == 0x027F));
             return knownId && group.Interfaces.Any(i => i.UsagePage == 0xFF02 && i.Usage == 0x0002);
         }
 
@@ -682,8 +1156,8 @@ namespace DeskVolt
 
     /// <summary>
     /// Read-only 33-byte 0x20 0x01 battery query over 0xFF60:0x0061 for SONiX-based
-    /// 2.4G tri-mode keyboards (AULA / AJAZZ / EWEADN on 0C45:FEFE, AULA F108 Pro on
-    /// 05AC:024F with F108 product match, and candidate Wireless Link 362D:D101).
+    /// 2.4G tri-mode keyboards (AULA / AJAZZ / EWEADN on 0C45:FEFE and AULA F108 Pro on
+    /// 05AC:024F with F108 product match).
     /// Returns null silently if the firmware does not answer with a valid 20 01 00 <1..100> frame.
     /// </summary>
     public sealed class Sonix2001KeyboardProtocol : HidProtocol
@@ -694,7 +1168,6 @@ namespace DeskVolt
         {
             if (group == null) return false;
             bool knownTarget = (group.Vid == 0x0C45 && group.Pid == 0xFEFE)
-                || (group.Vid == 0x362D && group.Pid == 0xD101)
                 || (group.Vid == 0x05AC && group.Pid == 0x024F && IsF108Product(group));
             if (!knownTarget) return false;
             return group.Interfaces.Any(i =>
@@ -817,176 +1290,73 @@ namespace DeskVolt
         }
     }
 
-    public sealed class HyperXProtocol : HidProtocol
+    /// <summary>
+    /// Read-only 33-byte 0xAA 0x10 battery query over 0xFF80:0x0001 for AULA F87 Pro V2C
+    /// on its 2.4G receiver (0C45:FEFC). Reply starts 55 10 with percentage at byte 25/26.
+    /// </summary>
+    public sealed class AulaF87V2cProtocol : HidProtocol
     {
-        private static readonly ushort[] FlightPids = new ushort[] { 0x0E90, 0x1723, 0x1749, 0x16C4, 0x1718 };
-        private static readonly ushort[] FlightThresholds = new ushort[] { 3328, 3584, 3674, 3704, 3732, 3744, 3754, 3764, 3774, 3784, 3794, 3804, 3824, 3840, 3860, 3890, 3910, 3940, 3960, 3970 };
-        private static readonly byte[] FlightPercents = new byte[] { 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100 };
+        public override string Name { get { return "AULA 2.4G 键盘"; } }
 
-        public override string Name { get { return "HyperX HID"; } }
         public override bool Matches(DeviceGroup group)
         {
-            if (group.Vid != 0x03F0 && group.Vid != 0x0951) return false;
-            if (group.Known != null && group.Known.Kind == DeviceKind.Headset && !group.Known.Wireless) return false;
-            if (FlightPids.Contains(group.Pid) || group.Pid == 0x098D || group.Pid == 0x05B7) return true;
-            string name = (group.Name + " " + group.Product).ToLowerInvariant();
-            return name.Contains("hyperx") || name.Contains("cloud");
+            if (group == null || group.Vid != 0x0C45 || group.Pid != 0xFEFC) return false;
+            return group.Interfaces.Any(i =>
+                i.UsagePage == 0xFF80 && i.Usage == 0x0001 && i.OutputLength >= 33 && i.InputLength >= 33);
         }
 
         public override ProbeResult Probe(DeviceGroup group)
         {
-            if (FlightPids.Contains(group.Pid)) return ProbeFlight(group);
-            if (group.Pid == 0x05B7) return ProbeCloudIII(group);
-            return ProbeAlpha(group);
-        }
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == 0xFF80 && i.Usage == 0x0001 && i.OutputLength >= 33 && i.InputLength >= 33);
+            if (iface == null) return null;
 
-        private ProbeResult ProbeFlight(DeviceGroup group)
-        {
-            var small = group.Interfaces.Where(i => i.OutputLength >= 5 && i.OutputLength <= 32).OrderBy(i => Math.Abs(i.OutputLength - 20)).ThenByDescending(i => i.UsagePage == 0xFF90).ToList();
-            foreach (HidInterfaceInfo iface in small)
+            string err;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out err))
             {
-                int length = Math.Max(20, iface.OutputLength);
-                var request = new byte[length];
-                request[0] = 0x21; request[1] = 0xFF; request[2] = 0x05;
-                string error;
-                using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
+                if (handle == null) return null;
+                byte[] req = BuildRequest(iface.OutputLength);
+                int readLen = Math.Max(33, iface.InputLength);
+                for (int attempt = 0; attempt < 2; attempt++)
                 {
-                    if (handle == null || (!handle.Write(request, 500) && !handle.SetFeature(request))) continue;
-                    byte[] response = handle.Read(length, 700);
-                    int percent; bool charging, full;
-                    if (!ParseFlight20(response, out percent, out charging, out full)) continue;
-                    return Result(percent >= 0 ? (int?)percent : null, charging, full, false, Name, charging ? "HyperX Cloud Flight · 充电中" : "HyperX Cloud Flight 20 字节电量包");
-                }
-            }
-            var candidates = group.Interfaces.Where(i => i.OutputLength >= 64).OrderByDescending(i => i.UsagePage == 0xFF00).ToList();
-            foreach (HidInterfaceInfo iface in candidates)
-            {
-                var request = new byte[Math.Max(64, iface.OutputLength)];
-                request[0] = 0x21; request[1] = 0xFF; request[2] = 0x05;
-                string error;
-                using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
-                {
-                    if (handle == null || (!handle.Write(request, 500) && !handle.SetFeature(request))) continue;
-                    DateTime deadline = DateTime.UtcNow.AddMilliseconds(900);
-                    while (DateTime.UtcNow < deadline)
+                    if (!handle.Write(req, 500) && !handle.SetOutputReport(req)) return null;
+                    for (int i = 0; i < 6; i++)
                     {
-                        byte[] response = handle.Read(64, 250);
-                        if (response == null) continue;
-                        int percent; bool charging;
-                        if (!ParseFlight(response, out percent, out charging)) continue;
-                        return Result(percent >= 0 ? (int?)percent : null, charging, false, false, Name, charging ? "HyperX Cloud Flight · 充电中" : "HyperX Cloud Flight 电量包");
+                        byte[] reply = handle.Read(readLen, 120);
+                        if (reply == null) continue;
+                        int? pct = ParseLevel(reply);
+                        if (pct.HasValue)
+                        {
+                            ProbeResult res = Result(pct.Value, false, pct.Value >= 100, false, Name, "AULA 2.4G 键盘");
+                            if (group != null && !string.IsNullOrEmpty(group.Name)) res.ModelName = group.Name;
+                            return res;
+                        }
                     }
                 }
             }
-            if (small.Count > 0 || candidates.Count > 0) return Result(null, false, false, true, Name, "接收器在线，耳机未开机");
-            return null;
+            return Result(null, false, false, true, Name, "接收器在线，键盘休眠或未唤醒");
         }
 
-        public static bool ParseFlight20(byte[] response, out int percent, out bool charging, out bool full)
+        internal static byte[] BuildRequest(int outputLength)
         {
-            percent = -1; charging = false; full = false;
-            if (response == null || response.Length < 5 || response[0] != 0x21 || response[1] != 0xFF || response[2] != 0x05) return false;
-            int state = response[3];
-            int gauge = response[4] != 0 ? response[4] : state;
-            if (state == 0x10)
-            {
-                if (gauge >= 11) { percent = 100; full = true; } else { charging = true; }
-                return true;
-            }
-            if (state == 0x0F)
-            {
-                if (gauge >= 130) percent = 100; else if (gauge >= 120) percent = 95; else if (gauge >= 100) percent = 90; else if (gauge >= 70) percent = 85; else if (gauge >= 50) percent = 80; else if (gauge >= 20) percent = 75; else percent = 70;
-                return true;
-            }
-            if (state == 0x0E)
-            {
-                if (gauge > 240) percent = 65; else if (gauge >= 220) percent = 60; else if (gauge >= 208) percent = 55; else if (gauge >= 200) percent = 50; else if (gauge >= 190) percent = 45; else if (gauge >= 180) percent = 40; else if (gauge >= 169) percent = 35; else if (gauge >= 159) percent = 30; else if (gauge >= 148) percent = 25; else if (gauge >= 119) percent = 20; else if (gauge >= 90) percent = 15; else percent = 10;
-                return true;
-            }
-            return false;
+            int len = Math.Max(33, outputLength);
+            var req = new byte[len];
+            req[0] = 0x00; req[1] = 0xAA; req[2] = 0x10;
+            return req;
         }
 
-        public static bool ParseFlight(byte[] response, out int percent, out bool charging)
+        internal static int? ParseLevel(byte[] r)
         {
-            percent = -1; charging = false;
-            if (response == null || response.Length < 5 || response[0] != 0x21 || response[1] != 0xFF || response[2] != 0x05) return false;
-            int upper = response[3], lower = response[4];
-            if ((upper == 16 && lower >= 20) || upper >= 17) { charging = true; return true; }
-            int millivolts = (upper << 8) | lower, index = 0;
-            for (int i = 0; i < FlightThresholds.Length; i++) { if (millivolts >= FlightThresholds[i]) index = i; else break; }
-            percent = FlightPercents[index];
-            return true;
-        }
-
-        private ProbeResult ProbeAlpha(DeviceGroup group)
-        {
-            var candidates = group.Interfaces.Where(i => i.OutputLength >= 3).ToList();
-            foreach (HidInterfaceInfo iface in candidates)
+            if (r == null || r.Length < 26) return null;
+            if (r[0] == 0x55 && r[1] == 0x10)
             {
-                byte[] request = Pad(new byte[] { 0x21, 0xBB, 0x0B }, Math.Max(3, iface.OutputLength));
-                string error;
-                using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
-                {
-                    if (handle == null || (!handle.Write(request, 500) && !handle.SetOutputReport(request) && !handle.SetFeature(request))) continue;
-                    byte[] response = handle.Read(10, 700);
-                    int? percent = ParseAlpha(response);
-                    if (!percent.HasValue) continue;
-                    return Result(percent, false, percent.Value >= 100, false, Name, "HyperX 0x21BB0B");
-                }
+                int lvl = r[25];
+                return (lvl >= 1 && lvl <= 100) ? (int?)lvl : null;
             }
-            if (group.Known != null && group.Known.Kind == DeviceKind.Headset) return Result(null, false, false, true, Name, "接收器在线，耳机未开机");
-            return null;
-        }
-
-        public static int? ParseAlpha(byte[] response)
-        {
-            if (response == null || response.Length < 4 || response[2] != 0x0B) return null;
-            int percent = response[3];
-            if (percent < 0 || percent > 100) return null;
-            return percent;
-        }
-
-        private ProbeResult ProbeCloudIII(DeviceGroup group)
-        {
-            var candidates = group.Interfaces.Where(i => i.OutputLength >= 62).ToList();
-            foreach (HidInterfaceInfo iface in candidates)
+            if (r.Length >= 27 && r[0] == 0x00 && r[1] == 0x55 && r[2] == 0x10)
             {
-                string error;
-                using (HidHandle handle = HidHandle.Open(iface.Path, true, out error))
-                {
-                    if (handle == null) continue;
-                    int? percent = QueryCloudIII(handle, iface.OutputLength, iface.FeatureLength, 0x89, 0x0D);
-                    if (!percent.HasValue) continue;
-                    int? chargingValue = QueryCloudIII(handle, iface.OutputLength, iface.FeatureLength, 0x8A, 0x0C);
-                    bool charging = chargingValue.HasValue && chargingValue.Value == 1;
-                    return Result(percent, charging && percent.Value < 100, charging && percent.Value >= 100, false, Name, "HyperX Cloud III 0x66");
-                }
-            }
-            if (group.Known != null && group.Known.Kind == DeviceKind.Headset) return Result(null, false, false, true, Name, "接收器在线，耳机未开机");
-            return null;
-        }
-
-        private static int? QueryCloudIII(HidHandle handle, int reportLength, int featureLength, byte command, byte expected)
-        {
-            int length = Math.Max(62, reportLength);
-            var request = new byte[length];
-            request[0] = 0x66; request[1] = command;
-            if (!handle.Write(request, 500) && !handle.SetOutputReport(request))
-            {
-                if (featureLength < 5) return null;
-                request = Pad(request, Math.Max(featureLength, length));
-                if (!handle.SetFeature(request)) return null;
-            }
-            DateTime deadline = DateTime.UtcNow.AddMilliseconds(900);
-            while (DateTime.UtcNow < deadline)
-            {
-                byte[] response = handle.Read(62, 250);
-                if (response != null && response.Length >= 5 && response[1] == expected)
-                {
-                    if (expected == 0x0C) return response[2];
-                    int percent = response[4];
-                    if (percent >= 0 && percent <= 100) return percent;
-                }
+                int lvl = r[26];
+                return (lvl >= 1 && lvl <= 100) ? (int?)lvl : null;
             }
             return null;
         }

@@ -488,6 +488,7 @@ namespace DeskVolt
         private static readonly ushort[] VendorIds = new ushort[] { 0x373B, 0x3554, 0x260D, 0x33E4, 0x3710 };
         private static readonly Nordic52Protocol Nordic52 = new Nordic52Protocol();
         private static readonly Nordic54Protocol Nordic54 = new Nordic54Protocol();
+        private static int nearlinkSeq;
 
         public override string Name { get { return "ATK / VXE 2.4G"; } }
         public override bool Matches(DeviceGroup group)
@@ -498,6 +499,10 @@ namespace DeskVolt
 
         public override ProbeResult Probe(DeviceGroup group)
         {
+            if (IsNearlinkTarget(group))
+            {
+                return ProbeNearlink(group);
+            }
             if (group.FirstWithUsage(0xFF02, 0x0002) != null)
             {
                 ProbeResult seventeenFirst = Nordic52.Probe(group);
@@ -517,6 +522,85 @@ namespace DeskVolt
             return null;
         }
 
+        internal static bool IsNearlinkTarget(DeviceGroup group)
+        {
+            if (group == null || group.Vid != 0x373B) return false;
+            if (group.Pid == 0x108C)
+                return group.Interfaces.Any(i => i.UsagePage == 0xFFB3 && i.Usage == 0x0001 && i.OutputLength == 64);
+            if (group.Pid == 0x108B)
+                return group.Interfaces.Any(i => i.UsagePage == 0xFFB2 && i.Usage == 0x0001 && i.OutputLength == 64);
+            return false;
+        }
+
+        private ProbeResult ProbeNearlink(DeviceGroup group)
+        {
+            bool wireless = group.Pid == 0x108C;
+            ushort page = wireless ? (ushort)0xFFB3 : (ushort)0xFFB2;
+            byte reportId = wireless ? (byte)0x05 : (byte)0x04;
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == page && i.Usage == 0x0001 && i.OutputLength == 64);
+            if (iface == null) return null;
+
+            string err;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out err))
+            {
+                if (handle == null) return null;
+                int readLen = Math.Max(64, iface.InputLength);
+                for (int d = 0; d < 4; d++)
+                {
+                    if (handle.Read(readLen, 25) == null) break;
+                }
+                ushort seq = NextNearlinkSeq();
+                byte[] req = BuildNearlinkRequest(reportId, seq);
+                if (!handle.Write(req, 500) && !handle.SetOutputReport(req)) return null;
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    byte[] reply = handle.Read(readLen, 220);
+                    if (reply == null) break;
+                    bool charging;
+                    int? pct = ParseNearlinkPower(reply, reportId, out charging);
+                    if (pct.HasValue)
+                    {
+                        ProbeResult res = Result(pct.Value, charging && pct.Value < 100, pct.Value >= 100, false,
+                            "ATK NearLink", wireless ? "2.4G 星闪接收器" : "USB 有线");
+                        res.ModelName = "ATK X1 Ultimate";
+                        return res;
+                    }
+                    Thread.Sleep(20);
+                }
+            }
+
+            if (wireless)
+                return Result(null, false, false, true, "ATK NearLink", "接收器在线，鼠标休眠或未唤醒");
+            return null;
+        }
+
+        private static ushort NextNearlinkSeq()
+        {
+            int next = Interlocked.Increment(ref nearlinkSeq);
+            return (ushort)(((next & 0x7FFFFFFF) % 65535) + 1);
+        }
+
+        internal static byte[] BuildNearlinkRequest(byte reportId, ushort seq)
+        {
+            var frame = new byte[64];
+            frame[0] = reportId;
+            frame[1] = (byte)(seq & 0xFF);
+            frame[2] = (byte)(seq >> 8);
+            frame[3] = 0x1A;
+            return frame;
+        }
+
+        internal static int? ParseNearlinkPower(byte[] r, byte reportId, out bool charging)
+        {
+            charging = false;
+            if (r == null || r.Length < 10 || r[0] != reportId || r[3] != 0x1A) return null;
+            int level = r[8];
+            if (level > 100) return null;
+            charging = r[9] != 0;
+            return level;
+        }
+
         internal static ProbeResult UnavailableResult() { return UnavailableResult(null); }
 
         internal static ProbeResult UnavailableResult(DeviceGroup group)
@@ -526,6 +610,112 @@ namespace DeskVolt
             if (group != null)
                 result.ModelName = Nordic52Protocol.GetCachedModel(group) ?? Nordic54Protocol.GetCachedModel(group);
             return result;
+        }
+    }
+
+    /// <summary>
+    /// ATK / VGN Evision wireless keyboards (ATK V75X, VGN N75 PRO) over 0xFF1C:0x0092
+    /// report 0x04 command 0x1A. Strictly gated by VID:PID + exact product string so shared
+    /// 320F:5088 keyboards from other brands are never queried.
+    /// </summary>
+    public sealed class AtkEvisionKeyboardProtocol : HidProtocol
+    {
+        private static int sequence;
+
+        public override string Name { get { return "ATK / VGN 键盘 2.4G"; } }
+
+        internal static string ResolveProductLabel(DeviceGroup group)
+        {
+            if (group == null || group.Vid != 0x320F) return null;
+            string product = (group.Product ?? "").Trim();
+            if (group.Pid == 0x5055)
+            {
+                if (string.Equals(product, "ATK V75X", StringComparison.OrdinalIgnoreCase))
+                    return "ATK V75X";
+                return null;
+            }
+            if (group.Pid == 0x5088)
+            {
+                if (string.Equals(product, "ATK V75X 2.4G Dongle", StringComparison.OrdinalIgnoreCase))
+                    return "ATK V75X";
+                if (string.Equals(product, "VGN N75 PRO 2.4G Dongle", StringComparison.OrdinalIgnoreCase))
+                    return "VGN N75 PRO";
+            }
+            return null;
+        }
+
+        public override bool Matches(DeviceGroup group)
+        {
+            if (ResolveProductLabel(group) == null) return false;
+            return group.Interfaces.Any(i => i.UsagePage == 0xFF1C && i.Usage == 0x0092 && i.OutputLength >= 32);
+        }
+
+        public override ProbeResult Probe(DeviceGroup group)
+        {
+            string label = ResolveProductLabel(group);
+            if (label == null) return null;
+            HidInterfaceInfo iface = group.Interfaces.FirstOrDefault(i =>
+                i.UsagePage == 0xFF1C && i.Usage == 0x0092 && i.OutputLength >= 32);
+            if (iface == null) return null;
+
+            string err;
+            using (HidHandle handle = HidHandle.Open(iface.Path, true, out err))
+            {
+                if (handle == null) return null;
+                ushort seq = NextSeq();
+                byte[] req = BuildRequest(iface.OutputLength, seq);
+                if (!handle.Write(req, 500) && !handle.SetOutputReport(req)) return null;
+                int readLen = Math.Max(64, iface.InputLength);
+                var watch = Stopwatch.StartNew();
+                while (watch.ElapsedMilliseconds < 900)
+                {
+                    byte[] reply = handle.Read(readLen, 120);
+                    if (reply == null) continue;
+                    bool charging;
+                    int? pct = ParseReply(reply, seq, out charging);
+                    if (pct.HasValue)
+                    {
+                        ProbeResult res = Result(pct.Value, charging && pct.Value < 100, pct.Value >= 100, false,
+                            Name, group.Pid == 0x5055 ? "USB 有线键盘" : "2.4G 键盘");
+                        res.ModelName = label;
+                        return res;
+                    }
+                }
+            }
+            if (group.Pid != 0x5055)
+                return Result(null, false, false, true, Name, "接收器在线，键盘休眠或未唤醒");
+            return null;
+        }
+
+        private static ushort NextSeq()
+        {
+            int next = Interlocked.Increment(ref sequence);
+            return (ushort)(((next & 0x7FFFFFFF) % 65535) + 1);
+        }
+
+        internal static byte[] BuildRequest(int outputLength, ushort seq)
+        {
+            int len = Math.Max(32, outputLength);
+            var req = new byte[len];
+            req[0] = 0x04;
+            req[1] = (byte)(seq & 0xFF);
+            req[2] = (byte)(seq >> 8);
+            req[3] = 0x1A;
+            return req;
+        }
+
+        internal static int? ParseReply(byte[] r, ushort seq, out bool charging)
+        {
+            charging = false;
+            if (r == null || r.Length < 10) return null;
+            if (r[0] != 0x04 || r[1] != (byte)(seq & 0xFF) || r[2] != (byte)(seq >> 8) || r[3] != 0x1A)
+                return null;
+            if (r[5] != 0 || r[6] != 0) return null;
+            int level = r[8];
+            byte state = r[9];
+            if (level > 100 || state > 2) return null;
+            charging = state == 1 || state == 2;
+            return level;
         }
     }
 }

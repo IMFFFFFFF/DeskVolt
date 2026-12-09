@@ -128,10 +128,13 @@ namespace DeskVolt
         {
             var m = new Dictionary<string, KnownModel>(StringComparer.OrdinalIgnoreCase);
 
-            // ATK / VXE / VGN / Dareu / G-Wolves / Pulsar (Nordic)
+            // ATK / VXE / VGN / Dareu / G-Wolves / Pulsar (Nordic & NearLink)
             Add(m, 0x373B, 0x1031, "ATK F1 Ultimate", DeviceKind.Mouse, true);
             Add(m, 0x373B, 0x102E, "ATK F1 Ultimate", DeviceKind.Mouse, false);
+            Add(m, 0x373B, 0x108C, "ATK X1 Ultimate", DeviceKind.Mouse, true);
+            Add(m, 0x373B, 0x108B, "ATK X1 Ultimate", DeviceKind.Mouse, false);
             Add(m, 0x373B, 0x11D9, "ATK 无线鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x373B, 0x1216, "ATK / VXE 无线鼠标", DeviceKind.Mouse, true);
             Add(m, 0x373B, 0x11B6, "ATK A9 Ultimate", DeviceKind.Mouse, false);
             Add(m, 0x373B, 0x1155, "ATK Zero", DeviceKind.Mouse, true);
             Add(m, 0x373B, 0x124F, "ATK Zero", DeviceKind.Mouse, true);
@@ -170,30 +173,45 @@ namespace DeskVolt
             Add(m, 0x1D57, 0xFA61, "Attack Shark X3", DeviceKind.Mouse, false);
             Add(m, 0x5253, 0x1020, "MCHOSE L7 Pro", DeviceKind.Mouse, true);
             Add(m, 0x5253, 0x00B0, "MCHOSE L7 Pro", DeviceKind.Mouse, false);
+            Add(m, 0x5253, 0x0031, "MCHOSE M7 Ultra", DeviceKind.Mouse, false);
             Add(m, 0x3837, 0x1001, "MCHOSE K7 Ultra", DeviceKind.Mouse, true);
             Add(m, 0x3837, 0x4150, "MCHOSE K7 Ultra", DeviceKind.Mouse, false);
+            Add(m, 0x3837, 0x4022, "MCHOSE A7 Ultra", DeviceKind.Mouse, false);
+            Add(m, 0x3837, 0x1009, "MCHOSE A7X Ultra", DeviceKind.Mouse, true);
+            Add(m, 0x3837, 0x100A, "MCHOSE A7 V2 Pro", DeviceKind.Mouse, true);
+            Add(m, 0x3837, 0x4018, "MCHOSE A7 V2 Pro", DeviceKind.Mouse, false);
+            Add(m, 0x3837, 0x100B, "MCHOSE A7 V2 Ultra", DeviceKind.Mouse, true);
+            Add(m, 0x3837, 0x100C, "MCHOSE A5 Ultra", DeviceKind.Mouse, true);
+            Add(m, 0x3837, 0x1018, "MCHOSE K7 V2 Ultra+", DeviceKind.Mouse, true);
+            Add(m, 0x41E4, 0x1101, "MCHOSE A5 V2 Ultra", DeviceKind.Mouse, true);
+            Add(m, 0x41E4, 0x1102, "MCHOSE A5 V2 Ultra", DeviceKind.Mouse, false);
+            Add(m, 0x0BDA, 0x4762, "MCHOSE G3 Ultra", DeviceKind.Mouse, true);
+            Add(m, 0x2023, 0xF013, "MCHOSE A5 Pro Max", DeviceKind.Mouse, true);
+            Add(m, 0x2023, 0xF015, "MCHOSE A5 Pro Max", DeviceKind.Mouse, true);
+            Add(m, 0x2023, 0xF019, "MCHOSE A5 Pro Max", DeviceKind.Mouse, false);
+            Add(m, 0xA8A5, 0x2255, "MCHOSE G7", DeviceKind.Mouse, true);
+            Add(m, 0x3837, 0x6008, "MCHOSE V9 Turbo+", DeviceKind.Headset, true);
+            Add(m, 0x3837, 0x600A, "MCHOSE V9 Turbo+", DeviceKind.Headset, true);
+            Add(m, 0x3837, 0x6045, "MCHOSE X9", DeviceKind.Headset, true);
+            Add(m, 0x291D, 0x385D, "MCHOSE V9 Pro", DeviceKind.Headset, true);
             Add(m, 0x3837, 0x1015, "MCHOSE K87 / G87 V3", DeviceKind.Keyboard, true);
             Add(m, 0x3837, 0x201B, "MCHOSE G87 V2", DeviceKind.Keyboard, true);
             Add(m, 0x3837, 0x3033, "MCHOSE 无线键盘", DeviceKind.Keyboard, true);
             Add(m, 0x41E4, 0x2001, "MCHOSE G87 / K87", DeviceKind.Keyboard, true);
             Add(m, 0x41E4, 0x2004, "MCHOSE G98 Pro", DeviceKind.Keyboard, true);
+            Add(m, 0x391D, 0x2A01, "VGN N75 V2", DeviceKind.Keyboard, true);
+            Add(m, 0x391D, 0x2A02, "VGN V108", DeviceKind.Keyboard, true);
+            Add(m, 0x258A, 0x027B, "VGN V87 V2", DeviceKind.Keyboard, true);
+            Add(m, 0x258A, 0x024F, "VGN V98Pro V3", DeviceKind.Keyboard, true);
+            Add(m, 0x258A, 0x027F, "VGN V98Pro V3", DeviceKind.Keyboard, true);
             Add(m, 0x0C45, 0xFEFE, "2.4G 无线键盘", DeviceKind.Keyboard, true);
-            Add(m, 0x362D, 0xD101, "Wireless Link 无线键盘", DeviceKind.Keyboard, true);
+            Add(m, 0x0C45, 0xFEFC, "AULA F87 Pro V2C", DeviceKind.Keyboard, true);
             Add(m, 0x248D, 0x5B5F, "2.4G 无线鼠标", DeviceKind.Mouse, true);
             Add(m, 0x248D, 0x5B5E, "2.4G 无线鼠标", DeviceKind.Mouse, false);
             Add(m, 0x248A, 0x5B2F, "Delux M800 Pro", DeviceKind.Mouse, true);
             Add(m, 0x248A, 0x5B2E, "Delux M800 Pro", DeviceKind.Mouse, false);
             Add(m, 0x1956, 0x3069, "Bloody SG5 Pro", DeviceKind.Mouse, true);
             Add(m, 0x1956, 0x3144, "Bloody SG5 Pro", DeviceKind.Mouse, false);
-
-            // HyperX
-            Add(m, 0x03F0, 0x098D, "HyperX Cloud Alpha Wireless", DeviceKind.Headset, true);
-            Add(m, 0x03F0, 0x05B7, "HyperX Cloud III Wireless", DeviceKind.Headset, true);
-            Add(m, 0x03F0, 0x0E90, "HyperX Cloud Flight Wireless", DeviceKind.Headset, true);
-            Add(m, 0x03F0, 0x1749, "HyperX Cloud Flight Wireless", DeviceKind.Headset, true);
-            Add(m, 0x03F0, 0x16C4, "HyperX Cloud Flight Wireless", DeviceKind.Headset, true);
-            Add(m, 0x0951, 0x1723, "HyperX Cloud Flight Wireless", DeviceKind.Headset, true);
-            Add(m, 0x0951, 0x1718, "HyperX Cloud Flight S", DeviceKind.Headset, true);
 
             // Razer
             Add(m, 0x1532, 0x00A6, "Razer Viper V2 Pro", DeviceKind.Mouse, true);
@@ -227,31 +245,6 @@ namespace DeskVolt
             Add(m, 0x0B05, 0x193E, "ASUS ROG Falchion", DeviceKind.Keyboard, true);
             Add(m, 0x0B05, 0x1B6A, "ASUS ROG Delta II", DeviceKind.Headset, true);
 
-            // SteelSeries
-            Add(m, 0x1038, 0x1260, "SteelSeries Arctis 7", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x12AD, "SteelSeries Arctis 7 (2019)", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x220E, "SteelSeries Arctis 7+", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x2212, "SteelSeries Arctis 7P+", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x2216, "SteelSeries Arctis 7X+", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x2202, "SteelSeries Arctis Nova 7", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x2206, "SteelSeries Arctis Nova 7X", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x220A, "SteelSeries Arctis Nova 7P", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x12E0, "SteelSeries Arctis Nova Pro Wireless", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x12E5, "SteelSeries Arctis Nova Pro Wireless", DeviceKind.Headset, true);
-            Add(m, 0x1038, 0x1838, "SteelSeries Aerox 3 Wireless", DeviceKind.Mouse, true);
-            Add(m, 0x1038, 0x1852, "SteelSeries Aerox 5 Wireless", DeviceKind.Mouse, true);
-            Add(m, 0x1038, 0x1858, "SteelSeries Aerox 9 Wireless", DeviceKind.Mouse, true);
-            Add(m, 0x1038, 0x1830, "SteelSeries Rival 3 Wireless", DeviceKind.Mouse, true);
-
-            // Corsair
-            Add(m, 0x1B1C, 0x0A69, "Corsair HS80 RGB Wireless", DeviceKind.Headset, true);
-            Add(m, 0x1B1C, 0x0A6B, "Corsair HS80 RGB Wireless", DeviceKind.Headset, true);
-            Add(m, 0x1B1C, 0x0A3D, "Corsair Virtuoso RGB Wireless", DeviceKind.Headset, true);
-            Add(m, 0x1B1C, 0x0A3E, "Corsair Virtuoso RGB Wireless", DeviceKind.Headset, true);
-            Add(m, 0x1B1C, 0x0A40, "Corsair Virtuoso RGB Wireless SE", DeviceKind.Headset, true);
-            Add(m, 0x1B1C, 0x0A62, "Corsair Virtuoso RGB Wireless XT", DeviceKind.Headset, true);
-            Add(m, 0x1B1C, 0x0A64, "Corsair Virtuoso RGB Wireless XT", DeviceKind.Headset, true);
-
             return m;
         }
 
@@ -267,6 +260,10 @@ namespace DeskVolt
 
         public static KnownModel Find(ushort vid, ushort pid)
         {
+            if (vid == RapooProtocol.VendorId) return RapooCatalog.FindModel(pid);
+            if (vid == CorsairProtocol.VendorId) return CorsairCatalog.FindModel(pid);
+            if (vid == SteelSeriesProtocol.VendorId) return SteelSeriesCatalog.FindModel(pid);
+            if (vid == HyperXCatalog.HpVid || vid == HyperXCatalog.KingstonVid) return HyperXCatalog.FindModel(vid, pid);
             KnownModel model;
             if (Map.TryGetValue(Key(vid, pid), out model)) return model;
             return null;
@@ -304,6 +301,7 @@ namespace DeskVolt
                 case 0x362D: return "Wireless Link";
                 case 0x0C45: return "SONiX";
                 case 0x24AE: return "Rapoo 雷柏";
+                case 0x391D: return "VGN";
                 case 0x2D99: return "Edifier 漫步者";
                 default: return "外设厂商";
             }
@@ -332,7 +330,8 @@ namespace DeskVolt
                 "hid-compliant system controller", "hid-compliant consumer control device",
                 "usb 输入设备", "usb input device", "usb 复合设备", "无线接收器", "接收器",
                 "atk 8k dongle", "atk 4k dongle", "atk 1k dongle", "atk dongle", "atk receiver",
-                "8k dongle", "4k dongle", "1k dongle", "dongle"
+                "8k dongle", "4k dongle", "1k dongle", "dongle",
+                "rapoo gaming device", "rapoo 2.4g wireless device"
             };
             foreach (string g in generic)
             {
@@ -346,16 +345,19 @@ namespace DeskVolt
             if (string.IsNullOrEmpty(name)) return DeviceKind.Other;
             string n = name.ToLowerInvariant();
             if (n.Contains("headset") || n.Contains("headphone") || n.Contains("earbud") || n.Contains("earphone")
-                || n.Contains("airpods") || n.Contains("buds")
-                || n.Contains("cloud alpha") || n.Contains("cloud iii") || n.Contains("cloud ii") || n.Contains("cloud flight")
+                || n.Contains("airpods") || n.Contains("buds") || n.Contains("gamebuds")
+                || n.Contains("cloud alpha") || n.Contains("cloud iii") || n.Contains("cloud ii") || n.Contains("cloud flight") || n.Contains("cloud core")
                 || n.Contains("delta") || n.Contains("cetra") || n.Contains("pelta") || n.Contains("clavis")
                 || n.Contains("blackshark") || n.Contains("kraken") || n.Contains("barracuda")
-                || n.Contains("arctis") || n.Contains("nova ") || n.Contains("virtuoso") || n.Contains("hs80") || n.Contains("void "))
+                || n.Contains("arctis") || n.Contains("nova ") || n.Contains("virtuoso") || n.Contains("hs80") || n.Contains("void ")
+                || n.Contains("v9 turbo") || n.Contains("v9 pro") || n.Contains("mchose x9"))
                 return DeviceKind.Headset;
-            if (n.Contains("keyboard") || n.Contains("keychron") || n.Contains("falchion") || n.Contains("azoth") || n.Contains("键盘"))
+            if (n.Contains("keyboard") || n.Contains("keychron") || n.Contains("falchion") || n.Contains("azoth") || n.Contains("键盘")
+                || n.Contains("k65") || n.Contains("k63") || n.Contains("v700") || n.Contains("a83 air") || n.Contains("v75x") || n.Contains("n75 pro") || n.Contains("f87"))
                 return DeviceKind.Keyboard;
             if (n.Contains("mouse") || n.Contains("鼠标") || n.Contains("mice")
-                || n.Contains("aerox") || n.Contains("rival") || n.Contains("viper") || n.Contains("deathadder") || n.Contains("basilisk"))
+                || n.Contains("aerox") || n.Contains("rival") || n.Contains("viper") || n.Contains("deathadder") || n.Contains("basilisk")
+                || n.Contains("pulsefire") || n.Contains("sabre") || n.Contains("m65 ") || n.Contains("dark core"))
                 return DeviceKind.Mouse;
             if (n.Contains("gamepad") || n.Contains("controller") || n.Contains("xbox") || n.Contains("dualsense") || n.Contains("手柄"))
                 return DeviceKind.Controller;
