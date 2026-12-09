@@ -1293,14 +1293,31 @@
                 </Grid>
               </Border>
 
-              <!-- Card 3: System Tray & Close Behavior -->
+              <!-- Card 3: Startup, System Tray & Close Behavior -->
               <Border Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
                       BorderThickness="1" CornerRadius="16" Padding="20,16" Margin="0,12,0,0">
                 <StackPanel>
-                  <TextBlock Text="系统托盘" FontSize="14.5" FontWeight="SemiBold"
+                  <TextBlock Text="启动与托盘" FontSize="14.5" FontWeight="SemiBold"
                              Foreground="{DynamicResource TextPrimaryBrush}"/>
 
                   <Grid Margin="0,13,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                      <TextBlock Text="开机自启" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                      <TextBlock x:Name="AutoStartHintText" Text="登录 Windows 时自动在后台启动" FontSize="11.5"
+                                 Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"
+                                 TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <ToggleButton x:Name="AutoStartSwitch" Grid.Column="1" Style="{StaticResource FluentSwitch}"
+                                  AutomationProperties.Name="开机自启" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+
+                  <Border Height="1" Background="{DynamicResource RowBorderBrush}" Margin="0,12,0,12"/>
+
+                  <Grid>
                     <TextBlock Text="显示托盘图标" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                     <ToggleButton x:Name="TrayEnabledSwitch" Style="{StaticResource FluentSwitch}"
                                   AutomationProperties.Name="显示托盘图标" HorizontalAlignment="Right" VerticalAlignment="Center"/>

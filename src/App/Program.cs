@@ -28,6 +28,7 @@ namespace DeskVolt
             bool selftest = args != null && args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase));
             bool dump = args != null && args.Any(a => string.Equals(a, "--dump", StringComparison.OrdinalIgnoreCase));
             bool trayPreview = args != null && args.Any(a => string.Equals(a, "--tray-preview", StringComparison.OrdinalIgnoreCase));
+            bool startHidden = StartupManager.HasAutoStartFlag(args);
 
             bool acquiredSingleInstance = false;
             if (!selftest && !dump && !trayPreview)
@@ -108,7 +109,9 @@ namespace DeskVolt
 
                 try
                 {
-                    app.Run(window);
+                    app.MainWindow = window;
+                    controller.Start(startHidden);
+                    app.Run();
                 }
                 catch (Exception ex)
                 {

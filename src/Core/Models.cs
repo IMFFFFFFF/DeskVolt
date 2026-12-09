@@ -366,6 +366,7 @@ namespace DeskVolt
 
         private static readonly object CustomNameGate = new object();
         private static Dictionary<string, string> customNameCache;
+        internal static bool SuppressCustomNamesForTest;
 
         private static void EnsureCustomNameCacheLoaded()
         {
@@ -395,6 +396,7 @@ namespace DeskVolt
 
         public static string GetCustomName(ushort vid, ushort pid, string id)
         {
+            if (SuppressCustomNamesForTest) return null;
             lock (CustomNameGate)
             {
                 EnsureCustomNameCacheLoaded();

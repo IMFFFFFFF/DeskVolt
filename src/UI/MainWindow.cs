@@ -129,6 +129,8 @@ namespace DeskVolt
         private readonly Button refresh60Option;
         private readonly Button refresh300Option;
         private readonly Button refreshOffOption;
+        private readonly ToggleButton autoStartSwitch;
+        private readonly TextBlock autoStartHintText;
         private readonly ToggleButton trayEnabledSwitch;
         private readonly ToggleButton hoverEnabledSwitch;
         private readonly Border closeSegThumb;
@@ -168,7 +170,15 @@ namespace DeskVolt
         private readonly DispatcherTimer trimTimer;
         private readonly DispatcherTimer checkDoneTimer;
         private DispatcherTimer hintTimer;
+        private DispatcherTimer trayRetryTimer;
+        private int trayRetryAttempts;
         private TrayController tray;
+        private bool started;
+        private bool startedHidden;
+        private bool windowLoadedHandled;
+        private bool monitoringStarted;
+        private bool demoAutoStart;
+        private AutoStartStatus autoStartStatus = AutoStartStatus.Disabled;
         private bool exiting;
         private bool cleanedUp;
         private bool restarting;
@@ -308,6 +318,8 @@ namespace DeskVolt
             refresh60Option = Find<Button>("Refresh60Option");
             refresh300Option = Find<Button>("Refresh300Option");
             refreshOffOption = Find<Button>("RefreshOffOption");
+            autoStartSwitch = Find<ToggleButton>("AutoStartSwitch");
+            autoStartHintText = Find<TextBlock>("AutoStartHintText");
             trayEnabledSwitch = Find<ToggleButton>("TrayEnabledSwitch");
             hoverEnabledSwitch = Find<ToggleButton>("HoverEnabledSwitch");
             closeSegThumb = Find<Border>("CloseSegThumb");
@@ -411,6 +423,7 @@ namespace DeskVolt
             refresh60Option.Click += (s, e) => SetRefreshSeconds(60);
             refresh300Option.Click += (s, e) => SetRefreshSeconds(300);
             refreshOffOption.Click += (s, e) => SetRefreshSeconds(0);
+            if (autoStartSwitch != null) autoStartSwitch.Click += (s, e) => SetAutoStart(autoStartSwitch.IsChecked == true);
             trayEnabledSwitch.Click += (s, e) => SetTrayEnabled(trayEnabledSwitch.IsChecked == true);
             hoverEnabledSwitch.Click += (s, e) => SetHoverEnabled(hoverEnabledSwitch.IsChecked == true);
             closeAskOption.Click += (s, e) => SetCloseAction(0);
@@ -478,6 +491,7 @@ namespace DeskVolt
             trimTimer.Stop();
             checkDoneTimer.Stop();
             if (hintTimer != null) { hintTimer.Stop(); hintTimer = null; }
+            if (trayRetryTimer != null) { trayRetryTimer.Stop(); trayRetryTimer = null; }
             ThemeManager.Changed -= ThemeManager_Changed;
             try { SystemEvents.UserPreferenceChanged -= OnSystemUserPreferenceChanged; } catch { }
             if (hwndSource != null) { try { hwndSource.RemoveHook(WndProc); } catch { } hwndSource = null; }
@@ -516,9 +530,129 @@ namespace DeskVolt
             UpdateCardLayout();
         }
 
+        internal static bool ShouldStartHidden(bool requested, bool demo, bool lowIntegrity, bool trayEnabled, bool hasTray)
+        {
+            return requested && !demo && !lowIntegrity && trayEnabled && hasTray;
+        }
+
+        internal static string BuildAutoStartHint(AutoStartStatus status, bool trayEnabled, bool lowIntegrity, bool demo)
+        {
+            if (lowIntegrity && !demo) return "低权限运行，无法修改开机启动项";
+            switch (status)
+            {
+                case AutoStartStatus.Enabled:
+                    return trayEnabled ? "已开启 · 登录 Windows 时静默驻留托盘" : "已开启 · 托盘已关闭，开机时将显示主窗口";
+                case AutoStartStatus.OtherPath:
+                    return "当前启动项指向其他位置的程序，开启将更新为当前路径";
+                case AutoStartStatus.DisabledBySystem:
+                    return "已被 Windows 启动应用禁用，开启即可恢复";
+                default:
+                    return "登录 Windows 时自动在后台启动";
+            }
+        }
+
+        public void Start(bool startHidden)
+        {
+            if (started) return;
+            started = true;
+
+            if (lowIntegrity)
+            {
+                if (!demoMode && sidebarFooterCard != null)
+                    sidebarFooterCard.ToolTip = "低权限 · 托盘不可用";
+            }
+            else
+            {
+                if (trayEnabled) CreateTray();
+                else if (!demoMode && sidebarFooterCard != null)
+                    sidebarFooterCard.ToolTip = "托盘关闭 · 关闭将退出";
+            }
+
+            bool hidden = ShouldStartHidden(startHidden, demoMode, lowIntegrity, trayEnabled, tray != null);
+            startedHidden = hidden;
+
+            if (hidden)
+            {
+                Log.Info("Auto-start: running silently in system tray");
+                cardsDirty = true;
+                inventoryDirty = true;
+                window.Dispatcher.BeginInvoke(new Action(EnsureTrayVisibleWithRetry), DispatcherPriority.Loaded);
+                StartBackgroundMonitoring();
+                trimTimer.Stop();
+                trimTimer.Start();
+            }
+            else
+            {
+                if (startHidden)
+                    Log.Info("Auto-start: falling back to visible window (tray disabled or unavailable)");
+                window.Show();
+            }
+        }
+
+        private void EnsureTrayVisibleWithRetry()
+        {
+            if (exiting || tray == null || tray.IsIconAdded) return;
+            tray.EnsureVisible();
+            if (tray.IsIconAdded) return;
+            trayRetryAttempts = 0;
+            if (trayRetryTimer == null)
+            {
+                trayRetryTimer = new DispatcherTimer();
+                trayRetryTimer.Interval = TimeSpan.FromSeconds(2);
+                trayRetryTimer.Tick += (s, e) =>
+                {
+                    if (exiting || tray == null || tray.IsIconAdded)
+                    {
+                        if (trayRetryTimer != null) trayRetryTimer.Stop();
+                        return;
+                    }
+                    if (trayRetryAttempts >= 5)
+                    {
+                        if (trayRetryTimer != null) trayRetryTimer.Stop();
+                        if (window != null && !window.IsVisible)
+                        {
+                            Log.Info("Auto-start: tray icon unavailable after retries, falling back to main window");
+                            ShowMainWindow();
+                        }
+                        return;
+                    }
+                    trayRetryAttempts++;
+                    tray.EnsureVisible();
+                    if (tray.IsIconAdded && trayRetryTimer != null) trayRetryTimer.Stop();
+                };
+            }
+            trayRetryTimer.Stop();
+            trayRetryTimer.Start();
+        }
+
+        private void StartBackgroundMonitoring()
+        {
+            if (monitoringStarted) return;
+            monitoringStarted = true;
+            if (taskbarMode != 0)
+            {
+                if (taskbarWidget == null) taskbarWidget = new TaskbarWidgetController(SetTaskbarStatus);
+                ApplyTaskbarColors();
+                taskbarWidget.SetPosition(taskbarPosition);
+                taskbarWidget.Update(lastConnectedReadings);
+                taskbarWidget.SetMode(taskbarMode);
+            }
+            if (demoMode) { ApplyResult(BuildDemoResult()); return; }
+            Scan();
+            if (refreshSeconds > 0) refreshTimer.Start();
+        }
+
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
             ThemeManager.ApplyTitleBar();
+            if (!started)
+            {
+                Start(false);
+                return;
+            }
+            if (windowLoadedHandled) return;
+            windowLoadedHandled = true;
+
             if (lowIntegrity)
             {
                 if (!demoMode)
@@ -527,12 +661,7 @@ namespace DeskVolt
                     if (ElevationPromptWindow.Show(window) && RestartAsAdministrator()) return;
                 }
             }
-            else
-            {
-                if (trayEnabled) CreateTray();
-                else if (!demoMode && sidebarFooterCard != null) sidebarFooterCard.ToolTip = "托盘关闭 · 关闭将退出";
-            }
-            if (tray != null)
+            if (!startedHidden && tray != null)
             {
                 if (!tray.IsIconAdded) tray.EnsureVisible();
                 hintTimer = new DispatcherTimer();
@@ -550,17 +679,7 @@ namespace DeskVolt
                 };
                 hintTimer.Start();
             }
-            if (taskbarMode != 0)
-            {
-                if (taskbarWidget == null) taskbarWidget = new TaskbarWidgetController(SetTaskbarStatus);
-                ApplyTaskbarColors();
-                taskbarWidget.SetPosition(taskbarPosition);
-                taskbarWidget.Update(lastConnectedReadings);
-                taskbarWidget.SetMode(taskbarMode);
-            }
-            if (demoMode) { ApplyResult(BuildDemoResult()); return; }
-            Scan();
-            if (refreshSeconds > 0) refreshTimer.Start();
+            if (!monitoringStarted) StartBackgroundMonitoring();
         }
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
@@ -746,10 +865,13 @@ namespace DeskVolt
                 info.UseShellExecute = true;
                 info.Verb = "runas";
                 string[] args = Environment.GetCommandLineArgs();
+                var raw = new List<string>();
+                for (int i = 1; i < args.Length; i++) raw.Add(args[i]);
+                string[] filtered = StartupManager.StripAutoStartFlags(raw.ToArray());
                 var parts = new List<string>();
-                for (int i = 1; i < args.Length; i++)
+                for (int i = 0; i < filtered.Length; i++)
                 {
-                    string arg = args[i];
+                    string arg = filtered[i];
                     if (arg.IndexOf(' ') >= 0) arg = "\"" + arg.Replace("\"", "\\\"") + "\"";
                     parts.Add(arg);
                 }
@@ -1064,6 +1186,35 @@ namespace DeskVolt
             if (scanRateBadge != null) scanRateBadge.Text = refreshSeconds == 0 ? "手动" : label;
         }
 
+        private void SetAutoStart(bool enabled)
+        {
+            if (demoMode)
+            {
+                demoAutoStart = enabled;
+                RefreshSettingsState(false);
+                ShowToast(enabled ? "演示模式：已模拟开启开机自启" : "演示模式：已模拟关闭开机自启");
+                return;
+            }
+            if (lowIntegrity)
+            {
+                RefreshSettingsState(false);
+                ShowToast("低权限运行，无法修改开机启动项");
+                return;
+            }
+            string error;
+            if (!StartupManager.SetEnabled(enabled, out error))
+            {
+                RefreshSettingsState(false);
+                ShowToast("开机自启设置失败：" + (string.IsNullOrEmpty(error) ? "请检查权限" : error));
+                return;
+            }
+            RefreshSettingsState(false);
+            if (enabled)
+                ShowToast(trayEnabled ? "已开启开机自启（登录时静默驻留托盘）" : "已开启开机自启（托盘关闭时将显示主窗口）");
+            else
+                ShowToast("已关闭开机自启");
+        }
+
         private void SetTrayEnabled(bool enabled)
         {
             if (lowIntegrity) { ShowToast("低权限运行，托盘不可用"); return; }
@@ -1120,6 +1271,19 @@ namespace DeskVolt
             int refreshIdx = refreshSeconds == 30 ? 0 : refreshSeconds == 60 ? 1 : refreshSeconds == 300 ? 2 : 3;
             UpdateSegmentGroup(refreshSegThumb, refreshSegSlide,
                 new Button[] { refresh30Option, refresh60Option, refresh300Option, refreshOffOption }, refreshIdx, animate);
+
+            if (autoStartSwitch != null)
+            {
+                autoStartStatus = demoMode
+                    ? (demoAutoStart ? AutoStartStatus.Enabled : AutoStartStatus.Disabled)
+                    : StartupManager.GetStatus();
+                bool canEditAutoStart = demoMode || !lowIntegrity;
+                autoStartSwitch.IsEnabled = canEditAutoStart;
+                autoStartSwitch.IsChecked = autoStartStatus == AutoStartStatus.Enabled;
+                string hint = BuildAutoStartHint(autoStartStatus, trayEnabled, lowIntegrity, demoMode);
+                autoStartSwitch.ToolTip = hint;
+                if (autoStartHintText != null) autoStartHintText.Text = hint;
+            }
 
             if (lowIntegrity)
             {

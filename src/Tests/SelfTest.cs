@@ -20,6 +20,7 @@ namespace DeskVolt
                 else { failed++; lines.Add("FAIL  " + name); }
             };
 
+            L10n.SuppressCustomNamesForTest = true;
             try
             {
                 CheckChargeHistory(check);
@@ -423,6 +424,10 @@ namespace DeskVolt
             {
                 failed++;
                 lines.Add("EXCEPTION  " + ex);
+            }
+            finally
+            {
+                L10n.SuppressCustomNamesForTest = false;
             }
 
             lines.Add("");
@@ -1030,6 +1035,56 @@ namespace DeskVolt
                 try { if (Directory.Exists(atomicDir)) Directory.Delete(atomicDir, true); }
                 catch { }
             }
+
+            // Auto-start command line, path matching, StartupApproved parsing, and silent-launch fallback
+            string chineseExe = @"E:\反重力项目\My Tools\DeskVolt.exe";
+            string builtCmd = StartupManager.BuildCommandLine(chineseExe);
+            check("startup manager builds quoted command line with --autostart",
+                builtCmd == "\"E:\\反重力项目\\My Tools\\DeskVolt.exe\" --autostart" &&
+                StartupManager.BuildCommandLine("   ") == "");
+
+            check("startup manager extracts executable path from quoted and unquoted command lines",
+                StartupManager.ExtractExecutablePath(builtCmd) == chineseExe &&
+                StartupManager.ExtractExecutablePath("\"C:\\DeskVolt\\DeskVolt.exe\"") == @"C:\DeskVolt\DeskVolt.exe" &&
+                StartupManager.ExtractExecutablePath(@"C:\Program Files\DeskVolt\DeskVolt.exe --autostart") == @"C:\Program Files\DeskVolt\DeskVolt.exe" &&
+                StartupManager.ExtractExecutablePath(@"C:\DeskVolt\DeskVolt.exe") == @"C:\DeskVolt\DeskVolt.exe" &&
+                StartupManager.ExtractExecutablePath("\"C:\\Broken\\DeskVolt.exe") == "");
+
+            check("startup manager matches normalized paths case-insensitively and rejects different dirs",
+                StartupManager.IsPathMatch(builtCmd, @"e:\反重力项目\My Tools\sub\..\DeskVolt.exe") &&
+                !StartupManager.IsPathMatch(builtCmd, @"E:\OtherDir\DeskVolt.exe") &&
+                !StartupManager.IsPathMatch("", chineseExe));
+
+            check("startup manager parses Windows StartupApproved disabled flag correctly",
+                !StartupManager.IsApprovedDisabled(null) &&
+                !StartupManager.IsApprovedDisabled(new byte[0]) &&
+                !StartupManager.IsApprovedDisabled(new byte[] { 0x02, 0x00, 0x00, 0x00 }) &&
+                !StartupManager.IsApprovedDisabled(new byte[] { 0x06, 0x00, 0x00, 0x00 }) &&
+                StartupManager.IsApprovedDisabled(new byte[] { 0x03, 0x00, 0x00, 0x00 }) &&
+                StartupManager.IsApprovedDisabled(new byte[] { 0x01, 0x00, 0x00, 0x00 }));
+
+            string[] mixedArgs = new string[] { "--dark", "--AUTOSTART", "--minimized", "--demo" };
+            string[] strippedArgs = StartupManager.StripAutoStartFlags(mixedArgs);
+            check("startup manager detects and strips autostart/minimized flags",
+                StartupManager.HasAutoStartFlag(new string[] { "--autostart" }) &&
+                StartupManager.HasAutoStartFlag(new string[] { "--MINIMIZED" }) &&
+                !StartupManager.HasAutoStartFlag(new string[] { "--dark" }) &&
+                strippedArgs.Length == 2 && strippedArgs[0] == "--dark" && strippedArgs[1] == "--demo");
+
+            check("silent launch only hides window when requested, non-demo, non-low-integrity, and tray available",
+                UiController.ShouldStartHidden(true, false, false, true, true) &&
+                !UiController.ShouldStartHidden(false, false, false, true, true) &&
+                !UiController.ShouldStartHidden(true, true, false, true, true) &&
+                !UiController.ShouldStartHidden(true, false, true, true, true) &&
+                !UiController.ShouldStartHidden(true, false, false, false, true) &&
+                !UiController.ShouldStartHidden(true, false, false, true, false));
+
+            check("auto-start status hints cover enabled, tray-off, other-path, system-disabled, and low-integrity",
+                UiController.BuildAutoStartHint(AutoStartStatus.Enabled, true, false, false).Contains("静默") &&
+                UiController.BuildAutoStartHint(AutoStartStatus.Enabled, false, false, false).Contains("主窗口") &&
+                UiController.BuildAutoStartHint(AutoStartStatus.OtherPath, true, false, false).Contains("其他位置") &&
+                UiController.BuildAutoStartHint(AutoStartStatus.DisabledBySystem, true, false, false).Contains("禁用") &&
+                UiController.BuildAutoStartHint(AutoStartStatus.Disabled, true, true, false).Contains("低权限"));
         }
     }
 }
