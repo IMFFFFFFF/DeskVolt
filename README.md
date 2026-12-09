@@ -37,7 +37,7 @@
 
 很多无线鼠标、耳机、键盘和手柄需要各自安装臃肿的厂商驱动套件（动辄数百 MB 内存 + 后台常驻服务 + 账号登录），只为了看一眼剩余电量。
 
-**DeskVolt** 用一个约 480 KB 的单文件 `.exe` 解决这件事：
+**DeskVolt** 用一个约 550 KB 的单文件 `.exe` 解决这件事：
 
 - **跨品牌通用读取**：内置「通用蓝牙 / BLE GATT + 标准 HID + XInput 手柄 + 10+ 主流外设品牌 2.4G 私有协议」双层探测引擎，不绑定单一品牌。
 - **极致轻巧低占用**：纯软件渲染（`RenderMode.SoftwareOnly`）、纯 Win32 托盘与颜色选择器（彻底脱离 WinForms）、事件驱动主题监听、隐藏到托盘清空视觉树并裁剪工作集，**后台常驻仅约 2.5 MB 物理内存**。
@@ -76,12 +76,13 @@
 | **Logitech 罗技** | HID++ 1.0 / 2.0 | G PRO X / Superlight / MX 系列、Unifying / Bolt / Lightspeed 接收器（含电压曲线与固件设备名） |
 | **Razer 雷蛇** | 90 字节 Feature / 2.4G 中断 | Viper、DeathAdder、Basilisk、Cobra、Naga、BlackShark V2 Pro 2.4G 等 |
 | **ASUS ROG / TUF** | `0x12/0x07` Feature / Output | ROG Delta / Cetra / Harpe / Gladius / Keris / Azoth / Falchion 等 |
-| **SteelSeries 赛睿** | 2.4G HID | Arctis 7 / 7+ / Nova 7 / Nova Pro Wireless、Aerox 3/5/9、Rival 3 Wireless |
-| **Corsair 海盗船** | Slipstream / 2.4G HID | HS80 RGB Wireless、Virtuoso RGB Wireless / SE / XT、Slipstream 鼠标 |
-| **HyperX 极度未知** | 2.4G HID | Cloud Alpha Wireless、Cloud III Wireless、Cloud Flight / Flight S |
-| **ATK / VXE / VGN / 达尔优 / Pulsar** | Nordic52 / Nordic54 | ATK X1 / F1 / A9 / Zero、VXE R1、VGN F1/F2、Zaopin、Scyrox、Dareu A950、Pulsar 等 |
-| **MCHOSE 迈从** | `0x11`/`0x13` 鼠标 + `0x13 4A` / GLW / V2 `0x4D` 键盘 | L7 Pro、K7 Ultra 鼠标；G87 V2 / G87 / K87 / K87 V3 / G87 V3 / G98 Pro / G75 V2 / K99 V3 无线键盘 |
-| **AULA / AJAZZ / SONiX 2.4G 键盘** | `0xFF60` `20 01` 33 字节只读协议 | 狼蛛（AULA F108 Pro 等）、黑爵（AJAZZ）、前行者（EWEADN）等 `0C45:FEFE` 接收器（含 `362D:D101` 候选） |
+| **SteelSeries 赛睿** | 2.4G HID | Arctis 1 / 7 / 7+ / 9 / Pro / Nova 3 / 5 / 7 / Pro / Elite、GameBuds、Aerox 3/5/9、Rival 3 / Gen 2 |
+| **Corsair 海盗船** | Slipstream / V2 / Void / NXP | HS80 / HS80 Max、Virtuoso / SE / XT / Max、Void Elite / v2、Dark Core / M65 / M75 / SABRE v3、K65 PLUS / K63 |
+| **HyperX 极度未知** | 2.4G HID | Cloud II (HP / Kingston)、Cloud II Core、Cloud Core、Cloud Alpha / Alpha 2、Cloud III / III S、Cloud Flight、Pulsefire Haste 2 |
+| **Rapoo 雷柏** | `0xFF00` 5 大家族被动状态上报 | VT0–VT9S 全系（含 V2 / Master / Air Max / VT2 RT / VT1·VT7 SE）、MT550–MT770L / MT760PRO、M510、V700diy-75/87/98、A83 Air（含未知 `IN 19` 只读兜底） |
+| **ATK / VXE / VGN / 达尔优 / Pulsar** | Nordic52 / Nordic54 / NearLink / Evision | ATK X1（含星闪版）/ F1 / A9 / Zero、VXE R1、VGN F1/F2、Zaopin、Scyrox、Dareu A950、Pulsar；ATK V75X / VGN N75·V87·V98Pro·V108 无线键盘 |
+| **MCHOSE 迈从** | RealTek `0x11 0x06` / V2 `0x4D` / `0x83` / `AA 30` / `0x55` | L7 / M7 / A5 / A7 / K7 / G3 / G7 全系鼠标；G87 / K87 / G98 / G75 / K99 无线键盘；V9 Pro / V9 Turbo+ / X9 无线耳机 |
+| **AULA / AJAZZ / SONiX 2.4G 键盘** | `0xFF60` `20 01` & `0xFF80` `AA 10` 只读协议 | 狼蛛（AULA F87 Pro V2C、F108 Pro 等）、黑爵（AJAZZ）、前行者（EWEADN）等 `0C45:FEFE / FEFC` 接收器 |
 | **机械革命 / 狼蛛 / 多彩等公版 2.4G 鼠标** | `0xFF00` Feature `0x0C 01 20` 33 字节只读协议 | 机械革命 耀·M510、狼蛛 SC580se（`248D:5B5F`）、多彩 Delux M800 Pro（`248A:5B2F`）等同方案无线鼠标 |
 | **Lamzu 兰族** | `0x83` Feature Report | Maya X、Inca 等 |
 
