@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 
 namespace DeskVolt
 {
@@ -198,7 +199,18 @@ namespace DeskVolt
         private const ushort VendorUsagePage = 0xFF00;
         private const ushort PrimaryStatusUsage = 0x0002;
         private const ushort SecondaryCommandUsage = 0x000E;
+        private const ushort FeatureResponseUsage = 0x000F;
+        private const ushort ExcludedFirmwareUsage = 0x0010;
         private const int VtGen2InputLength = 19;
+        private const int VtControlReportLength = 33;
+        private const byte CommandReportId = 0x06;
+        private const byte FeatureResponseReportId = 0x08;
+        private const byte ConnWireless = 0xA5;
+        private const byte ConnWired = 0xFF;
+        private const byte CmdFirmwareVersion = 0xA3;
+        private const byte CmdReadEeprom = 0xA4;
+        private const byte BankSystem = 0x08;
+        private const byte AddrPollingRate = 0x80;
 
         private static readonly object PathCacheGate = new object();
         private static readonly Dictionary<string, string> ChosenPathCache =
@@ -281,12 +293,12 @@ namespace DeskVolt
 
             Func<byte[], ProbeResult> parser = data => ParseForFamily(data, family, isWired);
 
-            // Wake nudge is strictly limited to catalogued VT_nrf54L / LM20RT devices.
+            // Wake & read-only query handshake is strictly limited to catalogued VT_nrf54L / LM20RT devices.
             HidInterfaceInfo commandIface = (!isFallback && family == RapooFamily.VtReport07)
-                ? group.Interfaces.FirstOrDefault(i =>
-                    i.UsagePage == VendorUsagePage &&
-                    i.Usage == SecondaryCommandUsage &&
-                    i.OutputLength >= 33)
+                ? FindVtCommandInterface(group)
+                : null;
+            HidInterfaceInfo featureIface = (!isFallback && family == RapooFamily.VtReport07)
+                ? FindVtFeatureInterface(group)
                 : null;
 
             int maxCandidates = isFallback ? 1 : Math.Min(2, candidates.Count);
@@ -307,7 +319,7 @@ namespace DeskVolt
 
                     int passiveMs = isFallback
                         ? 1200
-                        : ((i == 0) ? (family == RapooFamily.VtReport07 ? 1400 : 2400) : 700);
+                        : ((i == 0) ? (family == RapooFamily.VtReport07 ? 900 : 2400) : 700);
                     ProbeResult hit = ListenWindow(handle, readLength, passiveMs, parser);
                     if (hit != null)
                     {
@@ -315,14 +327,21 @@ namespace DeskVolt
                         return hit;
                     }
 
-                    if (!isFallback && i == 0 && family == RapooFamily.VtReport07 &&
-                        commandIface != null && TrySendVtGen2Wake(commandIface))
+                    if (!isFallback && i == 0 && family == RapooFamily.VtReport07)
                     {
-                        hit = ListenWindow(handle, readLength, 1400, parser);
-                        if (hit != null)
+                        if (commandIface == null)
                         {
-                            RememberChosenPath(cacheKey, statusIface.Path);
-                            return hit;
+                            Log.Debug("Rapoo VT Gen-2 control endpoint (FF00 OUT>=33) not found for " +
+                                group.Vid.ToString("X4") + ":" + group.Pid.ToString("X4"));
+                        }
+                        else
+                        {
+                            hit = TryTriggerVtGen2Status(handle, readLength, commandIface, featureIface, isWired, parser);
+                            if (hit != null)
+                            {
+                                RememberChosenPath(cacheKey, statusIface.Path);
+                                return hit;
+                            }
                         }
                     }
                 }
@@ -410,18 +429,107 @@ namespace DeskVolt
             return null;
         }
 
-        private static bool TrySendVtGen2Wake(HidInterfaceInfo commandIface)
+        internal static HidInterfaceInfo FindVtCommandInterface(DeviceGroup group)
+        {
+            if (group == null) return null;
+            return group.Interfaces
+                .Where(i => i.UsagePage == VendorUsagePage &&
+                            i.OutputLength >= VtControlReportLength &&
+                            i.Usage != ExcludedFirmwareUsage)
+                .OrderBy(i => i.Usage == SecondaryCommandUsage ? 0 : (i.OutputLength == VtControlReportLength ? 1 : 2))
+                .ThenBy(i => i.InterfaceNumber >= 0 ? i.InterfaceNumber : 99)
+                .FirstOrDefault();
+        }
+
+        internal static HidInterfaceInfo FindVtFeatureInterface(DeviceGroup group)
+        {
+            if (group == null) return null;
+            return group.Interfaces
+                .Where(i => i.UsagePage == VendorUsagePage &&
+                            i.FeatureLength >= VtControlReportLength &&
+                            i.Usage != ExcludedFirmwareUsage)
+                .OrderBy(i => i.Usage == FeatureResponseUsage ? 0 : (i.FeatureLength == VtControlReportLength ? 1 : 2))
+                .ThenBy(i => i.InterfaceNumber >= 0 ? i.InterfaceNumber : 99)
+                .FirstOrDefault();
+        }
+
+        private static ProbeResult TryTriggerVtGen2Status(
+            HidHandle statusHandle,
+            int statusReadLength,
+            HidInterfaceInfo commandIface,
+            HidInterfaceInfo featureIface,
+            bool isWired,
+            Func<byte[], ProbeResult> parser)
         {
             string err;
-            using (HidHandle cmdHandle = HidHandle.Open(commandIface.Path, true, out err))
+            HidHandle cmdHandle = HidHandle.Open(commandIface.Path, true, out err);
+            if (cmdHandle == null)
             {
-                if (cmdHandle == null)
+                cmdHandle = HidHandle.OpenWriteOnly(commandIface.Path, out err);
+            }
+            if (cmdHandle == null)
+            {
+                Log.Debug("Rapoo wake channel open failed for " + commandIface.VidPid + " " + commandIface.UsageText + ": " + err);
+                return null;
+            }
+
+            HidHandle featHandle = OpenFeatureHandle(featureIface);
+            try
+            {
+                // Stage 1: firmware version read (06 <conn> A3 00) + Feature 0x08 drain
+                byte[] wake = BuildVtGen2WakeRequest(commandIface.OutputLength, isWired);
+                if (cmdHandle.Write(wake, 300) || cmdHandle.SetOutputReport(wake))
                 {
-                    Log.Debug("Rapoo wake channel open failed: " + err);
-                    return false;
+                    DrainFeature08(featHandle, featureIface);
+                    ProbeResult hit = ListenWindow(statusHandle, statusReadLength, 900, parser);
+                    if (hit != null) return hit;
                 }
-                byte[] wake = BuildVtGen2WakeRequest(commandIface.OutputLength);
-                return cmdHandle.Write(wake, 300) || cmdHandle.SetOutputReport(wake);
+
+                // Stage 2: read-only polling-rate EEPROM query (06 <conn> A4 01 80 08 00) + Feature 0x08 drain.
+                // On VT Gen-2 (incl. V2 / N54H20), completing a read transaction prompts an immediate Report 0x07 push.
+                byte[] pollRead = BuildVtGen2ReadPollingRequest(commandIface.OutputLength, isWired);
+                if (cmdHandle.Write(pollRead, 300) || cmdHandle.SetOutputReport(pollRead))
+                {
+                    DrainFeature08(featHandle, featureIface);
+                    ProbeResult hit = ListenWindow(statusHandle, statusReadLength, 1200, parser);
+                    if (hit != null) return hit;
+                }
+            }
+            finally
+            {
+                if (featHandle != null) featHandle.Dispose();
+                cmdHandle.Dispose();
+            }
+            return null;
+        }
+
+        private static HidHandle OpenFeatureHandle(HidInterfaceInfo featureIface)
+        {
+            if (featureIface == null) return null;
+            string err;
+            HidHandle h = HidHandle.Open(featureIface.Path, true, out err);
+            if (h != null) return h;
+            h = HidHandle.OpenReadOnly(featureIface.Path, out err);
+            if (h != null) return h;
+            h = HidHandle.Open(featureIface.Path, false, out err);
+            if (h == null)
+                Log.Debug("Rapoo feature channel open failed for " + featureIface.VidPid + " " + featureIface.UsageText + ": " + err);
+            return h;
+        }
+
+        private static void DrainFeature08(HidHandle featHandle, HidInterfaceInfo featureIface)
+        {
+            if (featHandle == null || featureIface == null) return;
+            int len = Math.Max(VtControlReportLength, featureIface.FeatureLength);
+            var buf = new byte[len];
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                Thread.Sleep(attempt == 0 ? 25 : 45);
+                Array.Clear(buf, 0, buf.Length);
+                buf[0] = FeatureResponseReportId;
+                if (!featHandle.GetFeature(buf, 220)) return;
+                bool busy = buf[0] == 0x02 || (buf.Length > 1 && buf[0] == FeatureResponseReportId && buf[1] == 0x02);
+                if (!busy) return;
             }
         }
 
@@ -444,16 +552,39 @@ namespace DeskVolt
         }
 
         /// <summary>
-        /// Builds the 33-byte trigger frame (06 A5 A3 ...) written to 0xFF00/0x000E
-        /// on Rapoo VT Gen-2 mice to request an immediate Report 0x07 status frame.
+        /// Builds the 33-byte firmware-version read frame (06 A5/FF A3 ...) written to
+        /// 0xFF00/0x000E (or OUT 33) on Rapoo VT Gen-2 mice to prompt a Report 0x07 push.
         /// </summary>
         public static byte[] BuildVtGen2WakeRequest(int outputLength)
         {
-            int length = Math.Max(33, outputLength);
+            return BuildVtGen2WakeRequest(outputLength, false);
+        }
+
+        public static byte[] BuildVtGen2WakeRequest(int outputLength, bool isWired)
+        {
+            int length = Math.Max(VtControlReportLength, outputLength);
             var report = new byte[length];
-            report[0] = 0x06;
-            report[1] = 0xA5;
-            report[2] = 0xA3;
+            report[0] = CommandReportId;
+            report[1] = isWired ? ConnWired : ConnWireless;
+            report[2] = CmdFirmwareVersion;
+            return report;
+        }
+
+        /// <summary>
+        /// Builds the 33-byte read-only EEPROM query (06 A5/FF A4 01 80 08 00 ...) that reads
+        /// 1 byte from profile-0 polling rate (0x0880), triggering VT Gen-2 status broadcasts
+        /// without modifying any device setting.
+        /// </summary>
+        public static byte[] BuildVtGen2ReadPollingRequest(int outputLength, bool isWired)
+        {
+            int length = Math.Max(VtControlReportLength, outputLength);
+            var report = new byte[length];
+            report[0] = CommandReportId;
+            report[1] = isWired ? ConnWired : ConnWireless;
+            report[2] = CmdReadEeprom;
+            report[3] = 0x01;
+            report[4] = AddrPollingRate;
+            report[5] = BankSystem;
             return report;
         }
 
@@ -480,10 +611,10 @@ namespace DeskVolt
             charging = false;
             if (data == null || data.Length < 9 || data[0] != reportId) return null;
             byte state = data[7];
-            if (state != 0x01 && state != 0x02) return null;
+            if (state != 0x01 && state != 0x02 && state != 0x03) return null;
             int percent = data[8];
             if (percent < 1 || percent > 100) return null;
-            charging = state == 0x02;
+            charging = state == 0x02 || state == 0x03;
             return percent;
         }
 

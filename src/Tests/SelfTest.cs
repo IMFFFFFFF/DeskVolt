@@ -1100,10 +1100,15 @@ namespace DeskVolt
             check("rapoo report 0x07 parses 64% charging",
                 RapooProtocol.ParseReport07(rapoo07Charging, out rapooCharging) == 64 && rapooCharging);
 
+            byte[] rapoo07FullState = (byte[])rapoo07Discharging.Clone();
+            rapoo07FullState[7] = 0x03; rapoo07FullState[8] = 0x64;
+            check("rapoo report 0x07 accepts batStatus 0x03 (full/on-charger)",
+                RapooProtocol.ParseReport07(rapoo07FullState, out rapooCharging) == 100 && rapooCharging);
+
             byte[] rapoo07InvalidState = (byte[])rapoo07Discharging.Clone();
             rapoo07InvalidState[7] = 0x00;
             byte[] rapoo07UnknownState = (byte[])rapoo07Discharging.Clone();
-            rapoo07UnknownState[7] = 0x03;
+            rapoo07UnknownState[7] = 0x04;
             byte[] rapoo07ZeroPct = (byte[])rapoo07Discharging.Clone();
             rapoo07ZeroPct[8] = 0x00;
             byte[] rapoo07OverPct = (byte[])rapoo07Discharging.Clone();
@@ -1139,8 +1144,30 @@ namespace DeskVolt
                 !RapooProtocol.ParseReportBB(rapooBbMt760Invalid, false, out rapooCharging).HasValue);
 
             byte[] rapooWake = RapooProtocol.BuildVtGen2WakeRequest(33);
-            check("rapoo VT Gen-2 wake frame builds 33-byte 06 A5 A3 request",
-                rapooWake.Length == 33 && rapooWake[0] == 0x06 && rapooWake[1] == 0xA5 && rapooWake[2] == 0xA3 && rapooWake[32] == 0x00);
+            byte[] rapooWakeWired = RapooProtocol.BuildVtGen2WakeRequest(33, true);
+            byte[] rapooPoll = RapooProtocol.BuildVtGen2ReadPollingRequest(33, false);
+            byte[] rapooPollWired = RapooProtocol.BuildVtGen2ReadPollingRequest(33, true);
+            check("rapoo VT Gen-2 wake & read-only polling frames build 33-byte wireless/wired requests",
+                rapooWake.Length == 33 && rapooWake[0] == 0x06 && rapooWake[1] == 0xA5 && rapooWake[2] == 0xA3 && rapooWake[32] == 0x00 &&
+                rapooWakeWired.Length == 33 && rapooWakeWired[0] == 0x06 && rapooWakeWired[1] == 0xFF && rapooWakeWired[2] == 0xA3 &&
+                rapooPoll.Length == 33 && rapooPoll[0] == 0x06 && rapooPoll[1] == 0xA5 && rapooPoll[2] == 0xA4 && rapooPoll[3] == 0x01 && rapooPoll[4] == 0x80 && rapooPoll[5] == 0x08 &&
+                rapooPollWired.Length == 33 && rapooPollWired[0] == 0x06 && rapooPollWired[1] == 0xFF && rapooPollWired[2] == 0xA4);
+
+            var rapooFullGroup = new DeviceGroup();
+            rapooFullGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x1473, UsagePage = 0xFF00, Usage = 0x0002, InputLength = 19, OutputLength = 19, FeatureLength = 0, InterfaceNumber = 1 });
+            rapooFullGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x1473, UsagePage = 0xFF00, Usage = 0x0010, InputLength = 0, OutputLength = 33, FeatureLength = 33, InterfaceNumber = 1 });
+            rapooFullGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x1473, UsagePage = 0xFF00, Usage = 0x000E, InputLength = 0, OutputLength = 33, FeatureLength = 0, InterfaceNumber = 1 });
+            rapooFullGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x1473, UsagePage = 0xFF00, Usage = 0x000F, InputLength = 0, OutputLength = 0, FeatureLength = 33, InterfaceNumber = 1 });
+            var rapooNoCtrlGroup = new DeviceGroup();
+            rapooNoCtrlGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x1473, UsagePage = 0xFF00, Usage = 0x0002, InputLength = 19, OutputLength = 19, FeatureLength = 0, InterfaceNumber = 1 });
+            rapooNoCtrlGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x24AE, Pid = 0x1473, UsagePage = 0xFF00, Usage = 0x0010, InputLength = 0, OutputLength = 33, FeatureLength = 33, InterfaceNumber = 1 });
+            HidInterfaceInfo rapooCmdSel = RapooProtocol.FindVtCommandInterface(rapooFullGroup);
+            HidInterfaceInfo rapooFeatSel = RapooProtocol.FindVtFeatureInterface(rapooFullGroup);
+            check("rapoo VT Gen-2 selects FF00/000E control and FF00/000F feature while excluding 0x0010 and OUT 19",
+                rapooCmdSel != null && rapooCmdSel.Usage == 0x000E &&
+                rapooFeatSel != null && rapooFeatSel.Usage == 0x000F &&
+                RapooProtocol.FindVtCommandInterface(rapooNoCtrlGroup) == null &&
+                RapooProtocol.FindVtFeatureInterface(rapooNoCtrlGroup) == null);
 
             var rapooProto = new RapooProtocol();
             var rapoo1473Group = new DeviceGroup();
@@ -1408,6 +1435,73 @@ namespace DeskVolt
                 v9ProZeroOff != null && v9ProZeroOff.Asleep &&
                 sabre64.Length == 64 && sabre64[3] == 0x02 && sabre64[4] == 0x0F &&
                 g7_64.Length == 64 && g7_64[0] == 0x55 && g7_64[1] == 0x30);
+
+            // ---- 7. Logitech native device type (0x0005 fn2), HID++ 2.0 parser bounds, and kind override ----
+            check("logitech HID++ 0x0005 device types map keyboard, mouse, headset, controller, and speaker",
+                LogitechProtocol.MapDeviceType(0) == DeviceKind.Keyboard &&
+                LogitechProtocol.MapDeviceType(2) == DeviceKind.Keyboard &&
+                LogitechProtocol.MapDeviceType(3) == DeviceKind.Mouse &&
+                LogitechProtocol.MapDeviceType(4) == DeviceKind.Mouse &&
+                LogitechProtocol.MapDeviceType(5) == DeviceKind.Mouse &&
+                LogitechProtocol.MapDeviceType(8) == DeviceKind.Headset &&
+                LogitechProtocol.MapDeviceType(12) == DeviceKind.Controller &&
+                LogitechProtocol.MapDeviceType(14) == DeviceKind.Speaker &&
+                !LogitechProtocol.MapDeviceType(7).HasValue &&
+                !LogitechProtocol.MapDeviceType(99).HasValue);
+
+            ProbeResult logiUnifiedPct = LogitechProtocol.ParseUnifiedBattery(new byte[] { 0x11, 1, 8, 0x1A, 56, 0x04, 0x00 }, 1);
+            ProbeResult logiUnifiedChg = LogitechProtocol.ParseUnifiedBattery(new byte[] { 0x11, 1, 8, 0x1A, 64, 0x04, 0x01 }, 1);
+            ProbeResult logiUnifiedApprox = LogitechProtocol.ParseUnifiedBattery(new byte[] { 0x11, 1, 8, 0x1A, 0, 0x04, 0x00 }, 1);
+            ProbeResult logiUnifiedFull = LogitechProtocol.ParseUnifiedBattery(new byte[] { 0x11, 1, 8, 0x1A, 0, 0x08, 0x03 }, 1);
+            ProbeResult logiUnifiedZero = LogitechProtocol.ParseUnifiedBattery(new byte[] { 0x11, 1, 8, 0x1A, 0, 0x00, 0x00 }, 1);
+            check("logitech 0x1004 parser handles exact %, charging, level-only fallback, full, and rejects all-zero",
+                logiUnifiedPct != null && logiUnifiedPct.Percent == 56 && !logiUnifiedPct.Charging && !logiUnifiedPct.Full &&
+                logiUnifiedChg != null && logiUnifiedChg.Percent == 64 && logiUnifiedChg.Charging && !logiUnifiedChg.Full &&
+                logiUnifiedApprox != null && logiUnifiedApprox.Percent == 50 && !logiUnifiedApprox.Charging &&
+                logiUnifiedFull != null && logiUnifiedFull.Percent == 100 && logiUnifiedFull.Full && !logiUnifiedFull.Charging &&
+                logiUnifiedZero == null);
+
+            ProbeResult logiStatusOk = LogitechProtocol.ParseBatteryStatus(new byte[] { 0x11, 1, 7, 0x0A, 72, 50, 0x00 }, 1);
+            ProbeResult logiStatusFull = LogitechProtocol.ParseBatteryStatus(new byte[] { 0x11, 1, 7, 0x0A, 0, 0, 0x03 }, 1);
+            ProbeResult logiStatusZero = LogitechProtocol.ParseBatteryStatus(new byte[] { 0x11, 1, 7, 0x0A, 0, 0, 0x00 }, 1);
+            check("logitech 0x1000 parser handles percentage, full-zero, and rejects unready zero",
+                logiStatusOk != null && logiStatusOk.Percent == 72 && !logiStatusOk.Charging &&
+                logiStatusFull != null && logiStatusFull.Percent == 100 && logiStatusFull.Full &&
+                logiStatusZero == null);
+
+            ProbeResult logiVoltOk = LogitechProtocol.ParseBatteryVoltage(new byte[] { 0x11, 1, 6, 0x0A, 0x0F, 0x95, 0x00 }, 1); // 3989 mV -> 80%
+            ProbeResult logiVoltFull = LogitechProtocol.ParseBatteryVoltage(new byte[] { 0x11, 1, 6, 0x0A, 0x10, 0x36, 0x81 }, 1); // 4150 mV, charging+full
+            ProbeResult logiVoltFFFF = LogitechProtocol.ParseBatteryVoltage(new byte[] { 0x11, 1, 6, 0x0A, 0xFF, 0xFF, 0x80 }, 1);
+            ProbeResult logiVoltZero = LogitechProtocol.ParseBatteryVoltage(new byte[] { 0x11, 1, 6, 0x0A, 0x00, 0x00, 0x00 }, 1);
+            check("logitech 0x1001 voltage parser maps valid mV and rejects 0xFFFF / 0x0000 filler values",
+                logiVoltOk != null && logiVoltOk.Percent == 80 && logiVoltOk.VoltageMv == 3989 && !logiVoltOk.Charging &&
+                logiVoltFull != null && logiVoltFull.Percent == 100 && logiVoltFull.Full && !logiVoltFull.Charging && logiVoltFull.VoltageMv == 4150 &&
+                logiVoltFFFF == null && logiVoltZero == null);
+
+            byte logiErrCode;
+            check("logitech error reply matcher short-circuits matching swId and ignores other apps' swId",
+                LogitechProtocol.IsErrorReply(new byte[] { 0x10, 1, 0x8F, 0x00, 0x1A, 0x01, 0x00 }, 1, 0x00, 0x1A, out logiErrCode) && logiErrCode == 0x01 &&
+                LogitechProtocol.IsErrorReply(new byte[] { 0x11, 1, 0xFF, 0x08, 0x1B, 0x05, 0x00 }, 1, 0x08, 0x1B, out logiErrCode) && logiErrCode == 0x05 &&
+                !LogitechProtocol.IsErrorReply(new byte[] { 0x11, 1, 0xFF, 0x08, 0x11, 0x05, 0x00 }, 1, 0x08, 0x1B, out logiErrCode));
+
+            var logiReceiverGroup = new DeviceGroup
+            {
+                Key = "selftest:logi-c541",
+                Name = "Logitech 无线设备",
+                Vendor = "Logitech 罗技",
+                Product = "USB Receiver",
+                Kind = DeviceKind.Mouse
+            };
+            logiReceiverGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x046D, Pid = 0xC541, UsagePage = 0xFF00, Usage = 0x0002, Path = "test://c541" });
+            var g915WithKind = new ProbeResult { Percent = 78, Protocol = "Logitech HID++ 2.0", ModelName = "G915 X LS", Kind = DeviceKind.Keyboard };
+            var g915NameOnly = new ProbeResult { Percent = 78, Protocol = "Logitech HID++ 2.0", ModelName = "G915 X LS" };
+            DeviceReading g915Reading1 = Scanner.ToReading(logiReceiverGroup, g915WithKind);
+            DeviceReading g915Reading2 = Scanner.ToReading(logiReceiverGroup, g915NameOnly);
+            check("scanner overrides misclassified receiver Mouse kind with protocol Kind and G915 model fallback",
+                g915Reading1 != null && g915Reading1.Kind == DeviceKind.Keyboard && g915Reading1.Name == "G915 X LS" &&
+                g915Reading2 != null && g915Reading2.Kind == DeviceKind.Keyboard &&
+                L10n.KindFromName("G915 X LS") == DeviceKind.Keyboard &&
+                L10n.KindFromName("MX Mechanical Mini") == DeviceKind.Keyboard);
         }
     }
 }

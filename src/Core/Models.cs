@@ -75,6 +75,7 @@ namespace DeskVolt
         public string Protocol;
         public string Note;
         public string ModelName;
+        public DeviceKind? Kind;
     }
 
     public sealed class KnownModel
@@ -353,7 +354,10 @@ namespace DeskVolt
                 || n.Contains("v9 turbo") || n.Contains("v9 pro") || n.Contains("mchose x9"))
                 return DeviceKind.Headset;
             if (n.Contains("keyboard") || n.Contains("keychron") || n.Contains("falchion") || n.Contains("azoth") || n.Contains("键盘")
-                || n.Contains("k65") || n.Contains("k63") || n.Contains("v700") || n.Contains("a83 air") || n.Contains("v75x") || n.Contains("n75 pro") || n.Contains("f87"))
+                || n.Contains("k65") || n.Contains("k63") || n.Contains("v700") || n.Contains("a83 air") || n.Contains("v75x") || n.Contains("n75 pro") || n.Contains("f87")
+                || n.Contains("g915") || n.Contains("g715") || n.Contains("g515") || n.Contains("g613") || n.Contains("pro x tkl")
+                || n.Contains("mx keys") || n.Contains("mx mechanical") || n.Contains("wave keys") || n.Contains("pop keys")
+                || n.Contains("ergo k860") || n.Contains("pebble keys"))
                 return DeviceKind.Keyboard;
             if (n.Contains("mouse") || n.Contains("鼠标") || n.Contains("mice")
                 || n.Contains("aerox") || n.Contains("rival") || n.Contains("viper") || n.Contains("deathadder") || n.Contains("basilisk")

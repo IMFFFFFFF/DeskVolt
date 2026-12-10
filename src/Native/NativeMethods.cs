@@ -588,6 +588,11 @@ namespace DeskVolt
             return OpenAccess(path, NativeMethods.GENERIC_READ, out error);
         }
 
+        public static HidHandle OpenWriteOnly(string path, out string error)
+        {
+            return OpenAccess(path, NativeMethods.GENERIC_WRITE, out error);
+        }
+
         private static HidHandle OpenAccess(string path, uint access, out string error)
         {
             error = null;

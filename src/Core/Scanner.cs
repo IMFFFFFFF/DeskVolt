@@ -297,7 +297,17 @@ namespace DeskVolt
                 ? customName
                 : (string.IsNullOrEmpty(probe.ModelName) ? group.Name : probe.ModelName);
             reading.Vendor = group.Vendor;
-            reading.Kind = group.Kind;
+            DeviceKind resolvedKind = group.Kind;
+            if (probe.Kind.HasValue)
+            {
+                resolvedKind = probe.Kind.Value;
+            }
+            else if (group.Known == null && !string.IsNullOrEmpty(probe.ModelName))
+            {
+                DeviceKind fromModel = L10n.KindFromName(probe.ModelName);
+                if (fromModel != DeviceKind.Other) resolvedKind = fromModel;
+            }
+            reading.Kind = resolvedKind;
             reading.Transport = L10n.Transport(group.Vid, group.Pid, group.Product, false);
             reading.Protocol = probe.Protocol;
             reading.Percent = probe.Percent;
@@ -336,7 +346,7 @@ namespace DeskVolt
                     ? reading.Name
                     : (group != null ? group.Name : L10n.DisplayName(iface.Vid, iface.Pid, iface.Product));
                 if (iface.InterfaceNumber >= 0) row.Name += "  ·  IF" + iface.InterfaceNumber;
-                row.Kind = KindNames.Label(group != null ? group.Kind : L10n.KindFromName(iface.Product));
+                row.Kind = KindNames.Label(reading != null ? reading.Kind : (group != null ? group.Kind : L10n.KindFromName(iface.Product)));
                 row.VidPid = iface.VidPid;
                 row.Usage = iface.UsageText;
                 row.Interface = iface.InterfaceNumber >= 0 ? iface.InterfaceNumber.ToString(CultureInfo.InvariantCulture) : "—";
@@ -367,7 +377,8 @@ namespace DeskVolt
                 string capturedRowName = row.Name;
                 string capturedRowInterface = row.Interface;
                 string capturedProduct = group != null ? group.Product : iface.Product;
-                row.SetDetailFactory(() => BuildInterfaceDetail(capturedIface, capturedRowName, capturedRowInterface, capturedProduct));
+                DeviceReading capturedReading = reading;
+                row.SetDetailFactory(() => BuildInterfaceDetail(capturedIface, capturedRowName, capturedRowInterface, capturedProduct, capturedReading));
                 result.Inventory.Add(row);
             }
 
@@ -392,7 +403,7 @@ namespace DeskVolt
             }
         }
 
-        private static string BuildInterfaceDetail(HidInterfaceInfo iface, string rowName, string rowInterface, string groupProduct)
+        private static string BuildInterfaceDetail(HidInterfaceInfo iface, string rowName, string rowInterface, string groupProduct, DeviceReading reading)
         {
             var detail = new StringBuilder();
             detail.AppendLine(rowName);
@@ -402,6 +413,8 @@ namespace DeskVolt
             detail.AppendLine("报告    " + iface.ReportsText);
             detail.AppendLine("传输    " + L10n.Transport(iface.Vid, iface.Pid, groupProduct, false));
             detail.AppendLine("接口号  " + rowInterface);
+            if (reading != null && !string.IsNullOrEmpty(reading.Protocol)) detail.AppendLine("协议    " + reading.Protocol);
+            if (reading != null && !string.IsNullOrEmpty(reading.Note)) detail.AppendLine("说明    " + reading.Note);
             detail.AppendLine("路径    " + iface.Path);
             if (!string.IsNullOrEmpty(iface.InstanceId)) detail.AppendLine("实例    " + iface.InstanceId);
             if (!string.IsNullOrEmpty(iface.ContainerId)) detail.AppendLine("容器    " + iface.ContainerId);
