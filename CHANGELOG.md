@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.9 (2026-12-11)
+- **Fixed Rapoo VT Gen-2 battery readout without vendor software running** (`RapooProtocol.cs`, `NativeMethods.cs`):
+  - Added `HidHandle.OpenWriteOnly` (`GENERIC_WRITE`) fallback so Windows output-only HID control collections (`IN 0 · OUT 33`) open reliably when `GENERIC_READ | GENERIC_WRITE` is rejected.
+  - Hardened `0xFF00` control (`0x000E` / `OUT 33`) and feature-response (`0x000F` / `F 33`) endpoint matching (strictly excluding `0x0010` and never blind-writing to `OUT 19` or touching Feature `0x2B`).
+  - Upgraded VT Gen-2 (`VT_nrf54L` / `LM20RT`, e.g. **VT9 MAX MASTER V2** `24AE:1473`) active trigger to a two-stage read-only handshake supporting both wireless (`0xA5`) and wired (`0xFF`) modes: firmware-version query (`06 <conn> A3 00`) + `Feature 0x08` drain, followed by read-only polling-rate EEPROM query (`06 <conn> A4 01 80 08 00`) + `Feature 0x08` drain to prompt an immediate `Report 0x07` status push.
+  - Updated `ParseVtStatusReport` to accept official Rapoo `batStatus == 0x03` (full / on-charger) alongside `0x01` and `0x02`.
+- **Fixed Logitech receiver device-type misclassification & hardened HID++ 2.0** (`LogitechProtocol.cs`, `Models.cs`, `Scanner.cs`):
+  - Added native HID++ 2.0 `0x0005` `fn 0x02` (`getDeviceType`) querying so keyboards/headsets/controllers paired to multi-collection receivers (such as **G915 X LS** on `046D:C541`) accurately report their real device category on both dashboard cards and the inventory table instead of defaulting to Mouse.
+  - Added rotating high `SoftwareId` values (`0x0A, 0x0B, 0x0C, 0x0E, 0x0F`, avoiding `0x01` and `0x0D` used by G HUB) to prevent cross-talk on shared Windows HID collections, plus immediate `0xFF` / `0x8F` error short-circuiting and proper HID++ 2.0-before-1.0 query ordering.
+  - Hardened `0x1004` (`UnifiedBattery`) with discrete level-mask fallback and all-zero rejection, `0x1000` (`BatteryStatus`) with full-status handling, and `0x1001` (`BatteryVoltage`) with a `2500..5000 mV` validity range (blocking `0xFFFF`/`0x0000` filler values from clamping to `100%`) and `VoltageMv` telemetry.
+  - Added common Logitech keyboard model fallbacks (`G915 / G715 / G515 / MX Keys / MX Mechanical` etc.) in `L10n.KindFromName`, and appended matched protocol & note lines to per-interface diagnostic copies.
+- Expanded self-test suite from `243` to **`251 / 251`** passing assertions (`SelfTest.cs`).
+
 ## v1.0.8 (2026-12-10)
 - **Major multi-brand wireless peripheral expansion** (~250+ additional verified PIDs via lazy-loaded, single-source per-brand catalogs while keeping the single-file binary at ~553 KB):
   - **Rapoo (`0x24AE`)** (`RapooProtocol.cs`): added 5 verified Rapoo protocol families (~95 models / ~180 PIDs) — `Report 0x07` (`VT_nrf54L` / `LM20RT` full VT0–VT9S, VT2 RT, ESM6xx series, including exact `24AE:1473` **Rapoo VT9 MAX MASTER V2**), `Report 0x08` (`VT1 SE` / `VT7 SE`), `Report 0xBB 0xB0` (`MT550`–`MT770L` / `MT760PRO` / `VT9 Pro`), `Report 0xBC` (`M510`), and `Report 0xBD 0x01` (`V700diy-75/87/98` & `A83 Air`), plus a strict read-only `FF00/0002 IN 19` fallback for future VT Gen-2 PIDs. Never touches Feature Report `0x2B`.
