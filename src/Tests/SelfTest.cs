@@ -1502,6 +1502,92 @@ namespace DeskVolt
                 g915Reading2 != null && g915Reading2.Kind == DeviceKind.Keyboard &&
                 L10n.KindFromName("G915 X LS") == DeviceKind.Keyboard &&
                 L10n.KindFromName("MX Mechanical Mini") == DeviceKind.Keyboard);
+
+            // ---- 8. Inphic OM6239 (32C2:0027), Inphic IN10 (1D57:FA65), and HS6209 (0xFFB5) ----
+            bool omOnline, omChg;
+            byte[] omAwake = new byte[] { 0x0E, 0x20, 0x43, 0x15, 0x1B, 0x00, 0x10, 0x08, 0x32, 0xCA, 0x00, 0x00 };
+            byte[] omAsleep = new byte[] { 0x0E, 0x20, 0x03, 0x15, 0x1B, 0x00, 0x10, 0x08, 0x32, 0x4A, 0x00, 0x00 };
+            byte[] omChgSleep = new byte[] { 0x0E, 0x20, 0x03, 0x15, 0x1B, 0x00, 0x10, 0x08, (byte)(0x80 | 80), 0x4A, 0x00, 0x00 };
+            byte[] omZeroOnline = new byte[] { 0x0E, 0x20, 0x43, 0x15, 0x1B, 0x00, 0x10, 0x08, 0x00, 0xCA, 0x00, 0x00 };
+            byte[] omOver = new byte[] { 0x0E, 0x20, 0x43, 0x15, 0x1B, 0x00, 0x10, 0x08, 101, 0xCA, 0x00, 0x00 };
+            int? omLvl1 = InphicOm6239Protocol.ParseDeviceInfo(omAwake, out omOnline, out omChg);
+            bool om1Ok = omLvl1 == 50 && omOnline && !omChg;
+            int? omLvl2 = InphicOm6239Protocol.ParseDeviceInfo(omAsleep, out omOnline, out omChg);
+            bool om2Ok = omLvl2 == 50 && !omOnline && !omChg;
+            int? omLvl3 = InphicOm6239Protocol.ParseDeviceInfo(omChgSleep, out omOnline, out omChg);
+            bool om3Ok = omLvl3 == 80 && !omOnline && omChg;
+            int? omLvl4 = InphicOm6239Protocol.ParseDeviceInfo(omZeroOnline, out omOnline, out omChg);
+            bool om4Ok = omLvl4 == 0 && omOnline && !omChg;
+            check("inphic OM6239 parses online, asleep, charging, real 0%, and rejects >100/short/wrong cmd",
+                om1Ok && om2Ok && om3Ok && om4Ok &&
+                !InphicOm6239Protocol.ParseDeviceInfo(omOver, out omOnline, out omChg).HasValue &&
+                !InphicOm6239Protocol.ParseDeviceInfo(new byte[9], out omOnline, out omChg).HasValue &&
+                !InphicOm6239Protocol.ParseDeviceInfo(new byte[] { 0x0E, 0x2D, 0, 0, 0, 0, 0, 0, 50, 0xCA }, out omOnline, out omChg).HasValue);
+
+            byte[] omFwidInx = new byte[] { 0x0E, 0x2D, 0x8D, 0xA4, 0x0F, 0xF7, 0xEC, 0x00, 0x71, 0x00, 0x00, 0x01, 0x04, 0x02 };
+            byte[] omFwidZero = new byte[] { 0x0E, 0x2D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+            byte[] omReqInfo = InphicOm6239Protocol.BuildRequest(0x20);
+            byte[] omReqId = InphicOm6239Protocol.BuildRequest(0x2D);
+            check("inphic OM6239 parses FWID, maps INX SE, leaves unknown FWID generic, and builds 16B requests",
+                InphicOm6239Protocol.ParseMouseFwid(omFwidInx) == 0x00710100u &&
+                InphicOm6239Protocol.ResolveModelName(0x00710100u) == "Inphic INX SE" &&
+                InphicOm6239Protocol.ResolveModelName(0x00710004u) == null &&
+                !InphicOm6239Protocol.ParseMouseFwid(omFwidZero).HasValue &&
+                omReqInfo.Length == 16 && omReqInfo[0] == 0x0E && omReqInfo[1] == 0x20 &&
+                omReqId.Length == 16 && omReqId[0] == 0x0E && omReqId[1] == 0x2D);
+
+            var omValidGroup = new DeviceGroup();
+            omValidGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x32C2, Pid = 0x0027, UsagePage = 0x000C, Usage = 0x0001, InputLength = 3, OutputLength = 0, InterfaceNumber = 2 });
+            omValidGroup.Interfaces.Add(new HidInterfaceInfo { Vid = 0x32C2, Pid = 0x0027, UsagePage = 0xFF0F, Usage = 0x0001, InputLength = 32, OutputLength = 16, InterfaceNumber = 2 });
+            var omMediaOnly = new DeviceGroup();
+            omMediaOnly.Interfaces.Add(new HidInterfaceInfo { Vid = 0x32C2, Pid = 0x0027, UsagePage = 0x000C, Usage = 0x0001, InputLength = 3, OutputLength = 0, InterfaceNumber = 2 });
+            var omOtherPid = new DeviceGroup();
+            omOtherPid.Interfaces.Add(new HidInterfaceInfo { Vid = 0x32C2, Pid = 0x001A, UsagePage = 0xFF0F, Usage = 0x0001, InputLength = 32, OutputLength = 16, InterfaceNumber = 2 });
+            var omProto = new InphicOm6239Protocol();
+            check("inphic OM6239 strictly matches 32C2:0027 FF0F/0001 IN32/OUT16 and resolves display name",
+                omProto.Matches(omValidGroup) &&
+                !omProto.Matches(omMediaOnly) &&
+                !omProto.Matches(omOtherPid) &&
+                L10n.DisplayName(0x32C2, 0x0027, "2.4G Wireless Receiver") == "Inphic 2.4G 无线鼠标" &&
+                L10n.VendorName(0x32C2) == "Inphic 英菲克");
+
+            bool in10Chg;
+            var in10Group = new DeviceGroup();
+            in10Group.Interfaces.Add(new HidInterfaceInfo { Vid = 0x1D57, Pid = 0xFA65, UsagePage = 0x000A, Usage = 0x0000, InputLength = 5, InterfaceNumber = 2 });
+            var in10WrongPid = new DeviceGroup();
+            in10WrongPid.Interfaces.Add(new HidInterfaceInfo { Vid = 0x1D57, Pid = 0xFA60, UsagePage = 0x000A, Usage = 0x0000, InputLength = 5, InterfaceNumber = 2 });
+            var in10Proto = new InphicIn10Protocol();
+            check("inphic IN10 parses 5-byte passive frames, rejects unready/noise, and matches 1D57:FA65 only",
+                InphicIn10Protocol.ParseReport(new byte[] { 0x03, 0x93, 0x40, 0x01, 50 }, out in10Chg) == 50 && !in10Chg &&
+                InphicIn10Protocol.ParseReport(new byte[] { 0x03, 0x93, 0x41, 0x02, 100 }, out in10Chg) == 100 && in10Chg &&
+                InphicIn10Protocol.ParseReport(new byte[] { 0x03, 0x98, 0x40, 0x03, 80 }, out in10Chg) == 80 && in10Chg &&
+                !InphicIn10Protocol.ParseReport(new byte[] { 0x03, 0x95, 0x40, 0x00, 0x00 }, out in10Chg).HasValue &&
+                !InphicIn10Protocol.ParseReport(new byte[] { 0x04, 0x93, 0x40, 0x01, 50 }, out in10Chg).HasValue &&
+                !InphicIn10Protocol.ParseReport(new byte[] { 0x03, 0x80, 0x40, 0x01, 50 }, out in10Chg).HasValue &&
+                !InphicIn10Protocol.ParseReport(new byte[] { 0x03, 0x93, 0x40, 0x01, 101 }, out in10Chg).HasValue &&
+                in10Proto.Matches(in10Group) && !in10Proto.Matches(in10WrongPid) &&
+                L10n.DisplayName(0x1D57, 0xFA65, "2.4G Wireless Receiver") == "Inphic IN10");
+
+            int? hsLink;
+            int? hsLvlOk = Hs6209MouseProtocol.ParseFrame(new byte[] { 0xB5, 0x01, 0x01, 75, 0, 0, 0, 0 }, out hsLink);
+            int? hsLvlMask = Hs6209MouseProtocol.ParseFrame(new byte[] { 0xB5, 0x01, 0x01, (byte)(0x80 | 72), 0, 0, 0, 0 }, out hsLink);
+            int? hsHbOff = Hs6209MouseProtocol.ParseFrame(new byte[] { 0xB5, 0x67, 0, 0, 0, 0, 0, 0x00 }, out hsLink);
+            bool hsHbOffOk = !hsHbOff.HasValue && hsLink == 0;
+            int? hsRegOn = Hs6209MouseProtocol.ParseFrame(new byte[] { 0xB5, 0x05, 0x94, 0, 0, 0, 0x40, 0 }, out hsLink);
+            bool hsRegOnOk = !hsRegOn.HasValue && hsLink == 0x40;
+            var hsValid = new DeviceGroup();
+            hsValid.Interfaces.Add(new HidInterfaceInfo { Vid = 0x32C2, Pid = 0x0064, UsagePage = 0xFFB5, Usage = 0x0001, InputLength = 8, OutputLength = 8 });
+            var hsUnlisted = new DeviceGroup();
+            hsUnlisted.Interfaces.Add(new HidInterfaceInfo { Vid = 0x32C2, Pid = 0x0027, UsagePage = 0xFFB5, Usage = 0x0001, InputLength = 8, OutputLength = 8 });
+            var hsProto = new Hs6209MouseProtocol();
+            check("hs6209 parses B5 01 level, B5 67 heartbeat, B5 05 94 link flag, and enforces strict whitelist",
+                hsLvlOk == 75 && hsLvlMask == 72 && hsHbOffOk && hsRegOnOk &&
+                !Hs6209MouseProtocol.ParseFrame(new byte[] { 0xB5, 0x01, 0x01, 0x00 }, out hsLink).HasValue &&
+                !Hs6209MouseProtocol.ParseFrame(new byte[] { 0xB5, 0x01, 0x01, 101 }, out hsLink).HasValue &&
+                hsProto.Matches(hsValid) && !hsProto.Matches(hsUnlisted) &&
+                Hs6209MouseProtocol.IsSupportedVidPid(0x1EA7, 0x0064) &&
+                Hs6209MouseProtocol.IsSupportedVidPid(0x2B89, 0x0043) &&
+                !Hs6209MouseProtocol.IsSupportedVidPid(0x32C2, 0x001A));
         }
     }
 }

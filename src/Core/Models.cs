@@ -172,6 +172,16 @@ namespace DeskVolt
 
             Add(m, 0x1D57, 0xFA60, "Attack Shark X3", DeviceKind.Mouse, true);
             Add(m, 0x1D57, 0xFA61, "Attack Shark X3", DeviceKind.Mouse, false);
+            Add(m, 0x1D57, 0xFA65, "Inphic IN10", DeviceKind.Mouse, true);
+            Add(m, 0x32C2, 0x0027, "Inphic 2.4G 无线鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x32C2, 0x0018, "Inphic / HS6209 2.4G 鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x32C2, 0x0064, "Inphic / HS6209 2.4G 鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x32C2, 0x0066, "Inphic / HS6209 2.4G 鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x1EA7, 0x0064, "Inphic M1 / HS6209 鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x1EA7, 0x0066, "Inphic / HS6209 2.4G 鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x1EA7, 0x0169, "Inphic / HS6209 2.4G 鼠标", DeviceKind.Mouse, true);
+            Add(m, 0x145F, 0x0326, "Trust GXT 929 HELOX", DeviceKind.Mouse, true);
+            Add(m, 0x2B89, 0x0043, "UGREEN 无线鼠标", DeviceKind.Mouse, true);
             Add(m, 0x5253, 0x1020, "MCHOSE L7 Pro", DeviceKind.Mouse, true);
             Add(m, 0x5253, 0x00B0, "MCHOSE L7 Pro", DeviceKind.Mouse, false);
             Add(m, 0x5253, 0x0031, "MCHOSE M7 Ultra", DeviceKind.Mouse, false);
@@ -304,6 +314,10 @@ namespace DeskVolt
                 case 0x24AE: return "Rapoo 雷柏";
                 case 0x391D: return "VGN";
                 case 0x2D99: return "Edifier 漫步者";
+                case 0x32C2: return "Inphic 英菲克";
+                case 0x1EA7: return "Inphic / HS6209";
+                case 0x145F: return "Trust";
+                case 0x2B89: return "UGREEN 绿联";
                 default: return "外设厂商";
             }
         }
