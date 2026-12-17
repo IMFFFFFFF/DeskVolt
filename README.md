@@ -37,7 +37,7 @@
 
 很多无线鼠标、耳机、键盘和手柄需要各自安装臃肿的厂商驱动套件（动辄数百 MB 内存 + 后台常驻服务 + 账号登录），只为了看一眼剩余电量。
 
-**DeskVolt** 用一个约 560 KB 的单文件 `.exe` 解决这件事：
+**DeskVolt** 用一个约 575 KB 的单文件 `.exe` 解决这件事：
 
 - **跨品牌通用读取**：内置「通用蓝牙 / BLE GATT + 标准 HID + XInput 手柄 + 10+ 主流外设品牌 2.4G 私有协议」双层探测引擎，不绑定单一品牌。
 - **极致轻巧低占用**：纯软件渲染（`RenderMode.SoftwareOnly`）、纯 Win32 托盘与颜色选择器（彻底脱离 WinForms）、事件驱动主题监听、隐藏到托盘清空视觉树并裁剪工作集，**后台常驻仅约 2.5 MB 物理内存**。
@@ -84,6 +84,7 @@
 | **MCHOSE 迈从** | RealTek `0x11 0x06` / V2 `0x4D` / `0x83` / `AA 30` / `0x55` | L7 / M7 / A5 / A7 / K7 / G3 / G7 全系鼠标；G87 / K87 / G98 / G75 / K99 无线键盘；V9 Pro / V9 Turbo+ / X9 无线耳机 |
 | **AULA / AJAZZ / SONiX 2.4G 键盘** | `0xFF60` `20 01` & `0xFF80` `AA 10` 只读协议 | 狼蛛（AULA F87 Pro V2C、F108 Pro 等）、黑爵（AJAZZ）、前行者（EWEADN）等 `0C45:FEFE / FEFC` 接收器 |
 | **机械革命 / 狼蛛 / 多彩等公版 2.4G 鼠标** | `0xFF00` Feature `0x0C 01 20` 33 字节只读协议 | 机械革命 耀·M510、狼蛛 SC580se（`248D:5B5F`）、多彩 Delux M800 Pro（`248A:5B2F`）等同方案无线鼠标 |
+| **Inphic 英菲克 / OM6239 / HS6209** | `0xFF0F` `0x0E` / `0x000A` 被动广播 / `0xFFB5` | 英菲克 A9 探索版 V2、INX SE、IN10、M1、F1S 及同方案 Acer / Trust / 绿联 2.4G 无线鼠标 |
 | **Lamzu 兰族** | `0x83` Feature Report | Maya X、Inca 等 |
 
 > 没有读到你的设备？打开软件左侧 **「清单」** 页，点击对应接口复制诊断信息，提交到 GitHub Issue 即可协助适配。

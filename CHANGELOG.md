@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.10 (2026-12-18)
+- **Added Inphic & OnMicro 2.4G wireless mouse protocols** (`InphicProtocol.cs`, `ProtocolBase.cs`, `Models.cs`):
+  - **OM6239 (`32C2:0027`)** (`InphicOm6239Protocol`): supports **Inphic A9 Explorer V2 (英菲克 A9 探索版 V2)**, **INX SE**, **M1 V2**, **X9 Pro**, and sibling OM6239 mice over `0xFF0F/0x0001` (`IN 32 / OUT 16`, `Report ID 0x0E`). Sends read-only `0x0E 0x20` for battery percentage (`0..100`), charging state, and online/sleep detection (avoiding stale sleeping readings), plus `0x0E 0x2D` for 32-bit mouse `FWID` identification (`0x00710100` → `Inphic INX SE`, unknown FWIDs displayed in diagnostic notes for future naming).
+  - **Inphic IN10 (`1D57:FA65`)** (`InphicIn10Protocol`): pure read-only passive listener on `IF2 0x000A/0x0000` for 5-byte `0x03` battery broadcasts (zero writes).
+  - **HS6209 (`0xFFB5/0x0001`, 8-byte `0xB5`)** (`Hs6209MouseProtocol`): strictly whitelisted support for `1EA7:0064/0066/0169` (Inphic M1 / HS6209), `32C2:0018/0064/0066` (Inphic F1S / Acer PopGo / HS6209), `145F:0326` (Trust GXT 929 HELOX), and `2B89:0043` (UGREEN wireless mouse), with interrupt `Write` + native `SetOutputReport` fallback and `B5 67` / `B5 05 94` sleep-link detection.
+- Expanded self-test suite from `251` to **`256 / 256`** passing assertions (`SelfTest.cs`) and updated `THIRD_PARTY_NOTICES.md` with MIT protocol references.
+
 ## v1.0.9 (2026-12-11)
 - **Fixed Rapoo VT Gen-2 battery readout without vendor software running** (`RapooProtocol.cs`, `NativeMethods.cs`):
   - Added `HidHandle.OpenWriteOnly` (`GENERIC_WRITE`) fallback so Windows output-only HID control collections (`IN 0 · OUT 33`) open reliably when `GENERIC_READ | GENERIC_WRITE` is rejected.
